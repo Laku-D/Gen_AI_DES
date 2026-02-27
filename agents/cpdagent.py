@@ -9,7 +9,7 @@ class CPD:
         return self._evaluatorcpd(listofchanges, cpd_info)
 
     def _evaluatorcpd(self, listofchanges, cpd_info,
-        model = "o1-mini"): 
+        model = "gpt-4o-mini"): 
         prompt = (
             f"Here is a list of changes:\n\n```\n{listofchanges}\n```\n\n"
             f"And here is a list of critical processes that one should look out for:\n\n```\n{cpd_info}\n```\n\n"

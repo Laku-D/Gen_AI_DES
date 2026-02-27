@@ -1,0 +1,17 @@
+# virtual env
+.venv/
+
+# experiment outputs (models/logs/figs)
+runs/
+
+# python cache
+__pycache__/
+*.pyc
+
+# local datasets / logs (keep local)
+data/
+
+# editor/system junk
+.vscode/
+.DS_Store
+Thumbs.db

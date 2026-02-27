@@ -12,7 +12,7 @@ class Evaluater:
         return self._evaluator(flat)
 
     def _evaluator(self, results,
-        model = "o1-mini"): 
+        model = "gpt-4o-mini"): 
         prompt = (
             f"Here are the results of the original code and the modified code execution:\n\n```\n{results}\n```\n\n"
             "Please go through the different configurations and summarize the best one.")
