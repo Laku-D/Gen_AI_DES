@@ -1,0 +1,90 @@
+@prefix ex:   <http://example.org/energykg#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+##########
+# Classes
+##########
+
+ex:Equipment          a rdfs:Class .
+ex:SupportingObject   a rdfs:Class .
+ex:State              a rdfs:Class .
+ex:Constraint         a rdfs:Class .
+ex:Proposal           a rdfs:Class .
+ex:ModelArtifact      a rdfs:Class .
+ex:EnergyModelFamily  a rdfs:Class .
+ex:OutputMetric       a rdfs:Class .
+
+##########
+# Object properties
+##########
+
+ex:HAS_STATE          a rdf:Property ;
+    rdfs:domain ex:Equipment ;
+    rdfs:range  ex:State .
+
+ex:SUBJECT_TO         a rdf:Property ;
+    rdfs:domain ex:Equipment ;
+    rdfs:range  ex:Constraint .
+
+ex:SUPPORTS           a rdf:Property ;
+    rdfs:domain ex:SupportingObject ;
+    rdfs:range  ex:Equipment .
+
+ex:USES_MODEL_FAMILY  a rdf:Property ;
+    rdfs:domain ex:Equipment ;
+    rdfs:range  ex:EnergyModelFamily .
+
+ex:REQUIRES_OUTPUT    a rdf:Property ;
+    rdfs:domain ex:EnergyModelFamily ;
+    rdfs:range  ex:OutputMetric .
+
+ex:AFFECTS            a rdf:Property ;
+    rdfs:domain ex:Proposal ;
+    rdfs:range  ex:Equipment .
+
+ex:IMPLEMENTS         a rdf:Property ;
+    rdfs:domain ex:ModelArtifact ;
+    rdfs:range  ex:Proposal .
+
+ex:VIOLATES           a rdf:Property ;
+    rdfs:domain ex:Proposal ;
+    rdfs:range  ex:Constraint .
+
+##########
+# Datatype properties
+##########
+
+ex:name               a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:stateName          a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:constraintType     a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:value              a rdf:Property ;
+    rdfs:range xsd:decimal .
+
+ex:unit               a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:text               a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:fileName           a rdf:Property ;
+    rdfs:range xsd:string .
+
+ex:avgPowerkW         a rdf:Property ;
+    rdfs:range xsd:decimal .
+
+ex:avgProcessTimeS    a rdf:Property ;
+    rdfs:range xsd:decimal .
+
+ex:availabilityPct    a rdf:Property ;
+    rdfs:range xsd:decimal .
+
+ex:mttrS              a rdf:Property ;
+    rdfs:range xsd:decimal .

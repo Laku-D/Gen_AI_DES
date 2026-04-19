@@ -49,6 +49,7 @@ def forwarder(env, src, dst):
 def merger(env, a, b, out):
     env.process(forwarder(env, a, out))
     env.process(forwarder(env, b, out))
+    yield env.event()
 
 class Machine:
     def __init__(self, env, name, input_buffer, output_buffer, process_time,
