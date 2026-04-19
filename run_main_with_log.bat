@@ -20,6 +20,19 @@ if errorlevel 1 (
   goto ASK_EXP
 )
 
+REM --- Ask scenario id (default: sample) ---
+:ASK_SCENARIO
+set "SCENARIO="
+set /p SCENARIO=Enter scenario id under config\scenarios\ (default: sample): 
+if "%SCENARIO%"=="" set "SCENARIO=sample"
+
+if not exist "%~dp0config\scenarios\%SCENARIO%.json" (
+  echo [ERROR] Scenario file not found: config\scenarios\%SCENARIO%.json
+  echo         Available scenarios:
+  dir /b "%~dp0config\scenarios\*.json"
+  goto ASK_SCENARIO
+)
+
 REM --- Build directories ---
 set "RUN_DIR=%~dp0runs\%EXP%"
 set "LOG_DIR=%RUN_DIR%\log"
@@ -42,6 +55,7 @@ REM --- Tell main.py where to save outputs (models / figures / logs) ---
 set "GENAI_DES_RUN_DIR=%RUN_DIR%"
 set "GENAI_DES_FIG_DIR=%FIG_DIR%"
 set "GENAI_DES_RUN_TS=%TS%"
+set "GENAI_DES_SCENARIO=%SCENARIO%"
 
 set "LOG_FILE=%LOG_DIR%\main_%EXP%_%TS%.log"
 set "GENAI_DES_LOG_FILE=%LOG_FILE%"
@@ -51,6 +65,7 @@ set "PYTHONUNBUFFERED=1"
 
 echo ==========================================================
 echo EXP      : %EXP%
+echo SCENARIO : %SCENARIO%
 echo RUN_DIR  : %RUN_DIR%
 echo LOG_FILE : %LOG_FILE%
 echo FIG_DIR  : %FIG_DIR%

@@ -1,0 +1,26 @@
+{
+  "scenario_id": "cfs_line",
+  "description": "CFS line industrial scenario for thesis evaluation.",
+  "data_sources": {
+    "eventlog_path": null,
+    "line_data_path": ".\\data\\CFSLineData.xlsx",
+    "press_eventlog_path": ".\\data\\Press1_event_log.xlsx",
+    "project_description_path": ".\\data\\Project work CFS line.docx"
+  },
+  "blueprints": {
+    "active_path": ".\\blueprints\\Blueprint active.py",
+    "utilization_path": ".\\blueprints\\Blueprint utilization.py"
+  },
+  "builder_inputs": {
+    "buffers_info": "To be generated from CFS line data and project description.",
+    "defect_info": "To be generated from CFS quality logic / defect assumptions.",
+    "cpd_info": "To be generated from CFS-specific process and energy constraints."
+  },
+  "gate_profiles": {
+    "baseline_constraints_path": ".\\config\\baseline_constraints_cfs.json",
+    "proposal_constraints_path": ".\\config\\proposal_constraints_cfs.json"
+  },
+  "artifacts": {
+    "default_run_dir": ".\\runs\\cfs_line"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "gate_version": "Gate1_sample_v1",
+  "scope": "sample_proposals",
+  "allowed_proposal_types": [
+    "buffer_capacity_change",
+    "process_time_change",
+    "availability_change",
+    "mttr_change",
+    "power_change",
+    "parallel_operation_addition"
+  ],
+  "known_equipment": [
+    "Machine1",
+    "Machine2",
+    "Machine3"
+  ],
+  "known_supporting_objects": [
+  "handoff_1",
+  "handoff_2",
+  "gen_to_m1",
+  "m1_to_m2",
+  "m2_to_m3"
+],
+  "fixed_equipment": [],
+  "fixed_supporting_objects": [],
+  "parameter_rules": {
+    "min_process_time_s": 0.001,
+    "max_buffer_capacity": 200,
+    "availability_min_pct": 0.0,
+    "availability_max_pct": 100.0,
+    "min_mttr_s": 0.0,
+    "min_power_kw": 0.0,
+    "max_power_change_ratio": 0.5,
+    "max_process_time_change_ratio": 0.5,
+    "max_availability_change_pct_points": 20.0
+  },
+  "forbidden_targets_by_type": {
+    "parallel_operation_addition": [],
+    "power_change": [],
+    "process_time_change": [],
+    "buffer_capacity_change": []
+  }
+}

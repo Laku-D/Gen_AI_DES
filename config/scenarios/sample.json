@@ -1,0 +1,25 @@
+{
+  "scenario_id": "sample",
+  "description": "Original sample/demo scenario from the current Gen_AI_DES entry script.",
+  "data_sources": {
+    "eventlog_path": ".\\data\\eventlog_sample.csv",
+    "line_data_path": null,
+    "press_eventlog_path": null
+  },
+  "blueprints": {
+    "active_path": ".\\blueprints\\Blueprint active.py",
+    "utilization_path": ".\\blueprints\\Blueprint utilization.py"
+  },
+  "builder_inputs": {
+    "buffers_info": "No buffers specified in this sample run.",
+    "defect_info": "No defects specified in this sample run.",
+    "cpd_info": "No CPD constraints specified in this sample run."
+  },
+  "gate_profiles": {
+    "baseline_constraints_path": ".\\config\\baseline_constraints_sample.json",
+    "proposal_constraints_path": ".\\config\\proposal_constraints_sample.json"
+  },
+  "artifacts": {
+    "default_run_dir": ".\\runs\\baseline"
+  }
+}
