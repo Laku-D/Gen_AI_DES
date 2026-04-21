@@ -5,19 +5,25 @@ import sys
 from pathlib import Path
 from matplotlib import pyplot as plt
 from openai import OpenAI
-from processmining import eventlog, metrics
+
 from agents.builder import ModelBuilder
 from agents.optimizer import Modeloptimizer
 from agents.adapter import Modeladaptor
 from agents.evaluator import Evaluater
 from agents.cpdagent import CPD
+
+from kg.scenario_loader import ScenarioLoader
+from kg.builder_grounding_summary import compile_builder_grounding_summary
+from kg.action_space import ActionSpaceCompiler
+from kg.pipeline_loader import (
+    load_scenario_inputs_via_config,
+    build_scenario_ir_via_config,
+    build_graph_path_for_run,
+)
+from kg.builders.rdf_graph_builder import RDFGraphBuilder
+
 from helpers.other_helpers import save_model, remove_code_wrappers, retrieve_KPIs, visualize_results
 
-from kg.constraint_store import ConstraintStore
-from gates.proposal_gate import ProposalGate
-from gates.model_gate import ModelGate
-from gates.output_gate import OutputGate
-from gates.report_io import save_gate_report
 
 # --- Auto-save matplotlib figures to runs\<exp>\fig via env vars ---
 def _patch_matplotlib_show_for_autosave():
@@ -89,40 +95,204 @@ if _log_path:
     sys.stderr = _Tee(_stderr, _log_f)
 
 
+def normalize_optimizer_output(suggestions):
+    """
+    Convert optimizer output into structured proposal records.
+
+    Preferred shape:
+    {
+        "selected_actions": [
+            {
+                "action_id": ...,
+                "action_type": ...,
+                "target": ...,
+                "parameter": ...,
+                "chosen_value": ...,
+                "generated_instruction": ...
+            }
+        ],
+        "instructions": [...]
+    }
+
+    Legacy-compatible shape:
+    {
+        "instructions": [...]
+    }
+    """
+    proposal_records = []
+
+    if isinstance(suggestions, dict):
+        selected_actions = suggestions.get("selected_actions", [])
+        if isinstance(selected_actions, list) and selected_actions:
+            for item in selected_actions:
+                if not isinstance(item, dict):
+                    continue
+
+                instruction = (
+                    item.get("generated_instruction")
+                    or item.get("instruction")
+                    or item.get("description")
+                    or ""
+                ).strip()
+
+                if not instruction:
+                    continue
+
+                proposal_records.append(
+                    {
+                        "source": "optimizer_action_space",
+                        "action_id": item.get("action_id"),
+                        "action_type": item.get("action_type"),
+                        "target": item.get("target"),
+                        "target_type": item.get("target_type"),
+                        "parameter": item.get("parameter"),
+                        "chosen_value": item.get("chosen_value"),
+                        "expanded_targets": item.get("expanded_targets", []),
+                        "hard_constraints": item.get("hard_constraints", []),
+                        "repair_hints": item.get("repair_hints", []),
+                        "justification": item.get("justification", ""),
+                        "instruction": instruction,
+                    }
+                )
+
+            if proposal_records:
+                return proposal_records
+
+        raw_steps = (
+            suggestions.get("instructions")
+            or suggestions.get("improvements")
+            or suggestions.get("suggestions")
+            or []
+        )
+
+    elif isinstance(suggestions, list):
+        raw_steps = suggestions
+    else:
+        raise ValueError("Unexpected format from optimizer")
+
+    # Legacy / fallback normalization
+    for item in raw_steps:
+        if isinstance(item, str):
+            text = item.strip()
+        elif isinstance(item, dict):
+            text = (
+                item.get("instruction")
+                or item.get("description")
+                or item.get("code_change")
+                or ""
+            ).strip()
+        else:
+            text = str(item).strip()
+
+        if text:
+            proposal_records.append(
+                {
+                    "source": "optimizer_legacy",
+                    "action_id": None,
+                    "action_type": None,
+                    "target": None,
+                    "target_type": None,
+                    "parameter": None,
+                    "chosen_value": None,
+                    "expanded_targets": [],
+                    "hard_constraints": [],
+                    "repair_hints": [],
+                    "justification": "",
+                    "instruction": text,
+                }
+            )
+
+    return proposal_records
+
+
 client = OpenAI()
 
 
 def main():
     # ---- Scenario selection ----
     scenario_id = os.getenv("GENAI_DES_SCENARIO", "sample")
-    constraint_store = ConstraintStore(scenario_id)
-    scenario = constraint_store.get_scenario()
+    scenario_loader = ScenarioLoader(r".\config\scenarios")
+    scenario = scenario_loader.load(scenario_id)
 
-    eventlog_path = scenario["data_sources"]["eventlog_path"]
+    input_mode = scenario["input_mode"]
     blueprint_active_path = scenario["blueprints"]["active_path"]
     blueprint_utilization_path = scenario["blueprints"]["utilization_path"]
-    buffers_info_specific = scenario["builder_inputs"]["buffers_info"]
-    defect_info = scenario["builder_inputs"]["defect_info"]
-    cpd_info = scenario["builder_inputs"]["cpd_info"]
     final_path = os.getenv(
         "GENAI_DES_RUN_DIR",
         scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline")
     )
-    proposal_constraints = constraint_store.load_proposal_constraints()
 
-    if not eventlog_path:
-        raise ValueError(
-            f"Scenario '{scenario_id}' does not define a runnable eventlog_path yet."
+    kg_cfg = scenario.get("kg", {})
+
+     # ---- Build graph for this run from scenario-configured IR pipeline ----
+    graph_path_for_this_run = ""
+
+    if kg_cfg.get("enabled", False) or kg_cfg.get("builder_grounding_enabled", False):
+        ir = build_scenario_ir_via_config(scenario)
+
+        graph_output_path = build_graph_path_for_run(
+            final_path=final_path,
+            scenario_id=scenario_id,
         )
 
-    print(f"Using scenario: {scenario_id}")
-    print(f"Event log: {eventlog_path}")
+        rdf_builder = RDFGraphBuilder(output_path=graph_output_path)
+        graph = rdf_builder.build_from_ir(ir)
+        saved_graph_path = rdf_builder.save()
 
-    # ---- Load and preprocess event log ----
-    df_raw = eventlog.load(eventlog_path)
-    df_clean = eventlog.preprocess(df_raw)
-    stations_md = metrics.compute(df_clean).to_string(index=False)
-    sequence_text = eventlog.to_sequence_text(df_clean)
+        graph_path_for_this_run = str(Path(saved_graph_path).resolve())
+
+        print("Scenario graph built from ScenarioIR.")
+        print(f"Scenario graph triples: {len(graph)}")
+        print(f"Scenario graph path: {graph_path_for_this_run}")
+
+    # ---- Compile KG-derived action space (grounding for optimizer) ----
+    action_space_payload = {"summary": {}, "actions": []}
+
+    if kg_cfg.get("enabled", False):
+        if not graph_path_for_this_run:
+            raise ValueError(
+                "KG is enabled, but graph_path_for_this_run is empty."
+            )
+
+        action_space_output_path = str(
+            (Path(final_path) / "kg" / f"{scenario_id}_action_space.json").resolve()
+        )
+
+        action_compiler = ActionSpaceCompiler(
+            data_graph_path=graph_path_for_this_run,
+            ontology_path=kg_cfg["ontology_path"],
+            rules_path=kg_cfg["rules_path"],
+            output_path=action_space_output_path,
+        )
+        action_space_path = action_compiler.save_json()
+        action_space_payload = {
+            "summary": action_compiler.summarize(),
+            "actions": action_compiler.compile_as_dicts(),
+        }
+
+        print(f"KG-derived action space saved to: {action_space_path}")
+        print("Action space summary:")
+        print(action_space_payload["summary"])
+    else:
+        print("KG action space is disabled for this scenario.")
+
+
+    # ---- Load scenario inputs ----
+    loaded = load_scenario_inputs_via_config(scenario)
+
+    stations_md = loaded["stations_md"]
+    sequence_text = loaded["sequence_text"]
+    buffers_info_specific = loaded["buffers_info"]
+    defect_info = loaded["defect_info"]
+    cpd_info = loaded["cpd_info"]
+    source_summary = loaded["source_summary"]
+
+    print(f"Using scenario: {scenario_id}")
+    print(f"Input mode: {input_mode}")
+    for key, value in source_summary.items():
+        if key != "input_mode":
+            print(f"{key}: {value}")
+
     print(stations_md)
     print("")
     print(sequence_text)
@@ -143,6 +313,31 @@ def main():
         raise IndexError("Please enter 1 or 2.")
 
     # ---- Build baseline model ----
+    builder_grounding_summary = ""
+    if kg_cfg.get("builder_grounding_enabled", False):
+        if not graph_path_for_this_run:
+            raise ValueError(
+                "builder_grounding_enabled is True, but graph_path_for_this_run is empty."
+            )
+
+        builder_grounding_summary = compile_builder_grounding_summary(
+            data_graph_path=graph_path_for_this_run
+        )
+
+    builder_notes = scenario.get("builder_notes", [])
+
+    business_logic_chunks = []
+
+    if cpd_info and str(cpd_info).strip():
+        business_logic_chunks.append(str(cpd_info).strip())
+
+    if builder_notes:
+        business_logic_chunks.append(
+            "Scenario-specific business notes:\n- " + "\n- ".join(builder_notes)
+        )
+
+    business_logic_info = "\n\n".join(business_logic_chunks)
+
     builder = ModelBuilder(client)
     model_code = builder.build(
         blueprint_code=blueprint_code,
@@ -150,22 +345,22 @@ def main():
         sequence_text=sequence_text,
         buffers=buffers_info_specific,
         defects=defect_info,
-        manual_note="Production stops Mon–Fri 13:00-13:30."
+        manual_note="",
+        builder_grounding_summary=builder_grounding_summary,
+        business_logic_info=business_logic_info,
     )
 
     clean_initial_model = remove_code_wrappers(model_code)
     save_model(clean_initial_model, final_path, "initial_model.py")
     init_model_path = os.path.join(final_path, "initial_model.py")
 
-    # ---- Manual review/edit of baseline model (always offered, as in the original workflow) ----
+    # ---- Manual adaptation of initial model (Nils flow preserved) ----
     manual = input("Do you want to manually edit the initial model before proceeding? (y/n): ").strip().lower()
     if manual == "y":
         print(f" Please open and edit:\n  {init_model_path}\n When you're done, save it and press Enter.")
         input()
-
         with open(init_model_path, "r", encoding="utf-8") as f:
             clean_initial_model = f.read()
-
         print("Loaded your manually adapted model.")
 
     # ---- Baseline simulation / KPI retrieval ----
@@ -174,130 +369,66 @@ def main():
     results.append(kpis_original)
     print(kpis_original)
 
-    # ---- Optimizer ----
+    # ---- Optimizer (action-space constrained grounding retained) ----
     optimizer = Modeloptimizer(client)
-    suggestions = optimizer.optimize(model_code=clean_initial_model)
+    suggestions = optimizer.optimize(
+        model_code=clean_initial_model,
+        action_space=action_space_payload
+    )
 
     print(suggestions)
 
-    if isinstance(suggestions, dict):
-        raw_steps = (
-            suggestions.get("instructions")
-            or suggestions.get("improvements")
-            or suggestions.get("suggestions")
-            or []
-        )
-    elif isinstance(suggestions, list):
-        raw_steps = suggestions
-    else:
-        raise ValueError("Unexpected format from optimizer")
+    proposal_records = normalize_optimizer_output(suggestions)
 
-    step_list = []
-    for item in raw_steps:
-        if isinstance(item, str):
-            text = item.strip()
-        elif isinstance(item, dict):
-            text = (
-                item.get("instruction")
-                or item.get("description")
-                or item.get("code_change")
-                or ""
-            ).strip()
-        else:
-            text = str(item).strip()
-
-        if text:
-            step_list.append(text)
-
-    # ---- Manual extra proposal (must also pass Gate 1) ----
+    # ---- Human manual input (Nils flow preserved) ----
     human_input = input(
         "Do you want to manually add one change to the model? "
         "If yes please answer with the change (leave blank to skip): "
-    ).strip().lower()
+    ).strip()
+
     if human_input:
         print("Added human input.")
-        step_list.append(human_input)
+        proposal_records.append(
+            {
+                "source": "human_manual_input",
+                "action_id": None,
+                "action_type": None,
+                "target": None,
+                "target_type": None,
+                "parameter": None,
+                "chosen_value": None,
+                "expanded_targets": [],
+                "hard_constraints": [],
+                "repair_hints": [],
+                "justification": "",
+                "instruction": human_input,
+            }
+        )
 
-    # ---- Gate 1: Proposal Gate ----
-    gate1 = ProposalGate(proposal_constraints)
-    gate1_report = gate1.validate_step_list(step_list)
-    save_gate_report(gate1_report, final_path, "gate1_proposal_report.json")
+    if not proposal_records:
+        raise ValueError("No proposal records available after optimizer selection.")
 
-    print("Gate 1 report:")
-    print(gate1_report)
+    # ---- Reconstruct Nils-style step_list for CPD ----
+    step_list = [record["instruction"] for record in proposal_records if record.get("instruction")]
 
-    step_list = gate1_report["accepted"]
-
-    if not step_list:
-        print("Gate 1 rejected all proposals. No valid adaptation step remains.")
-        print(results)
-        evaluator = Evaluater(client)
-        print(evaluator.evaluate(results))
-        visualize_results(results)
-        plt.show()
-        return
-
-    # ---- Gate 2: Model Gate (static, non-blocking) ----
-    gate2 = ModelGate(
-        known_equipment=proposal_constraints.get("known_equipment", []),
-        known_supporting_objects=proposal_constraints.get("known_supporting_objects", []),
-        require_energy_markers=False
-    )
-
-    # ---- Gate 3: Output Gate (static, non-blocking) ----
-    gate3 = OutputGate(
-        require_energy_metric=False,
-        min_throughput_ratio=0.5,
-        max_wip_ratio=2.0,
-        max_energy_ratio=1.2
-    )
-
-
-    # ---- Legacy CPD agent (kept for comparison / debugging) ----
+    # ---- CPD position reverted to Nils flow ----
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
-    # ---- Adapt accepted proposals + non-blocking Gate 2 checks ----
-    for idx, step in enumerate(step_list, start=1):
+    # ---- Adapt all proposals directly (all gates removed) ----
+    for idx, record in enumerate(proposal_records, start=1):
+        step = record["instruction"]
+
         adaptor = Modeladaptor(client)
         adapted_model = adaptor.adapter(
             original_code=clean_initial_model,
             instruction=step,
+            proposal_record=record,
             final_path=final_path,
             multi_agent_setting=False,
             index_model=idx
         )
         results.append(adapted_model)
-
-        adapted_model_path = os.path.join(final_path, f"adapted_model_step{idx}.py")
-        if os.path.exists(adapted_model_path):
-            with open(adapted_model_path, "r", encoding="utf-8") as f:
-                adapted_code = f.read()
-
-            gate2_report = gate2.validate(adapted_code, step)
-        else:
-            gate2_report = {
-                "gate": "Gate2",
-                "conforms": False,
-                "proposal_text": step,
-                "targets": [],
-                "violations": [
-                    {
-                        "gate": "Gate2",
-                        "rule_id": "ADAPTED_MODEL_FILE_MISSING",
-                        "message": f"Adapted model file not found: {adapted_model_path}"
-                    }
-                ]
-            }
-
-        save_gate_report(gate2_report, final_path, f"gate2_model_report_step{idx}.json")
-        print(f"Gate 2 report for step {idx}:")
-        print(gate2_report)
-
-        gate3_report = gate3.validate(kpis_original, adapted_model)
-        save_gate_report(gate3_report, final_path, f"gate3_output_report_step{idx}.json")
-        print(f"Gate 3 report for step {idx}:")
-        print(gate3_report)
 
     print(results)
 

@@ -1,0 +1,59 @@
+{
+  "summary": {
+    "data_graph_path": "C:\\Users\\David\\Projects\\Gen_AI_DES\\runs\\kg04211754\\kg\\cfs_line_graph.ttl",
+    "ontology_path": "C:\\Users\\David\\Projects\\Gen_AI_DES\\kg\\ontology\\production_system_ontology.ttl",
+    "rules_path": "C:\\Users\\David\\Projects\\Gen_AI_DES\\kg\\rules\\cfs_action_rules.json",
+    "total_actions": 1,
+    "action_types": {
+      "washer_sub_batch_release": 1
+    },
+    "targets": {
+      "OP20": 1
+    },
+    "parallel_stages": {
+      "PG70": [
+        "OP70_1",
+        "OP70_2",
+        "OP70_3"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "action_id": "washer_sub_batch_release__OP20__sub_batch_control",
+      "action_type": "washer_sub_batch_release",
+      "target": "OP20",
+      "target_type": "Conveyor",
+      "parameter": "sub_batch_control",
+      "value_domain": {
+        "type": "compound_decision",
+        "decision_variables": [
+          "buffer_capacity",
+          "reorder_point",
+          "sub_batch_size"
+        ],
+        "notes": [
+          "buffer_capacity should align with B1",
+          "reorder_point must be below or equal to buffer capacity",
+          "sub_batch_size must remain positive"
+        ]
+      },
+      "expanded_targets": [],
+      "preconditions": [],
+      "hard_constraints": [
+        "This action is specific to the washer optimization problem.",
+        "Release logic must not change the operation order.",
+        "Reorder point and sub-batch logic must remain coupled to the post-washer buffer state."
+      ],
+      "repair_hints": [
+        "increase idle time at OP20",
+        "reduce SEC",
+        "avoid reducing TH",
+        "keep WIP acceptable"
+      ],
+      "rationale": [
+        "washer-specific control policy is explicitly allowed by the project instructions"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,335 @@
+@prefix kg:  <http://example.org/kg#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+kg: a owl:Ontology ;
+    rdfs:label "Production System Ontology" ;
+    rdfs:comment "Clean ontology aligned to the current pure ScenarioIR -> RDF compiler and Builder grounding summary." .
+
+#################################################################
+# Core classes
+#################################################################
+
+kg:ScenarioObject a owl:Class ;
+    rdfs:label "Scenario Object" .
+
+kg:FlowObject a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Flow Object" .
+
+kg:ExecutableObject a owl:Class ;
+    rdfs:subClassOf kg:FlowObject ;
+    rdfs:label "Executable Object" ;
+    rdfs:comment "Objects that execute in simulation time and may be constrained by a production timetable." .
+
+kg:MachineLikeObject a owl:Class ;
+    rdfs:subClassOf kg:ExecutableObject ;
+    rdfs:label "Machine-like Object" ;
+    rdfs:comment "Executable objects that behave like active stations and may participate in machine KPI accounting." .
+
+kg:PassiveFlowObject a owl:Class ;
+    rdfs:subClassOf kg:FlowObject ;
+    rdfs:label "Passive Flow Object" .
+
+kg:SupportingObject a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Supporting Object" .
+
+#################################################################
+# Domain classes used by the current builder
+#################################################################
+
+kg:Operation a owl:Class ;
+    rdfs:subClassOf kg:MachineLikeObject ;
+    rdfs:label "Operation" .
+
+kg:Assembly a owl:Class ;
+    rdfs:subClassOf kg:MachineLikeObject ;
+    rdfs:label "Assembly" .
+
+kg:Conveyor a owl:Class ;
+    rdfs:subClassOf kg:ExecutableObject ;
+    rdfs:label "Conveyor" .
+
+kg:Buffer a owl:Class ;
+    rdfs:subClassOf kg:PassiveFlowObject ;
+    rdfs:label "Buffer" .
+
+kg:Store a owl:Class ;
+    rdfs:subClassOf kg:PassiveFlowObject ;
+    rdfs:label "Store" .
+
+kg:FinishedGoodsInventory a owl:Class ;
+    rdfs:subClassOf kg:Store ;
+    rdfs:label "Finished Goods Inventory" .
+
+kg:Source a owl:Class ;
+    rdfs:subClassOf kg:FlowObject ;
+    rdfs:label "Source" .
+
+kg:Sink a owl:Class ;
+    rdfs:subClassOf kg:FlowObject ;
+    rdfs:label "Sink" .
+
+kg:DemandNode a owl:Class ;
+    rdfs:subClassOf kg:SupportingObject ;
+    rdfs:label "Demand Node" .
+
+kg:ParallelGroup a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Parallel Group" .
+
+kg:Timetable a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Timetable" .
+
+kg:ScheduleEntry a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Schedule Entry" .
+
+kg:DemandPolicy a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Demand Policy" .
+
+kg:WeeklyDemandPolicy a owl:Class ;
+    rdfs:subClassOf kg:DemandPolicy ;
+    rdfs:label "Weekly Demand Policy" .
+
+kg:ParameterFact a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Parameter Fact" .
+
+kg:SourceOfTruth a owl:Class ;
+    rdfs:subClassOf kg:ScenarioObject ;
+    rdfs:label "Source Of Truth" .
+
+#################################################################
+# Capability profile vocabulary
+#################################################################
+
+kg:CapabilityProfile a owl:Class ;
+    rdfs:label "Capability Profile" .
+
+kg:StandardOperationProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Standard Operation Profile" .
+
+kg:AssemblyProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Assembly Profile" .
+
+kg:FiniteBufferProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Finite Buffer Profile" .
+
+kg:PassiveTransportProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Passive Transport Profile" .
+
+kg:WasherConveyorProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Washer Conveyor Profile" .
+
+kg:CuringConveyorProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Curing Conveyor Profile" .
+
+kg:ParallelStageProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Parallel Stage Profile" .
+
+kg:FGIStoreProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "FGI Store Profile" .
+
+kg:DemandFulfillmentProfile a owl:NamedIndividual, kg:CapabilityProfile ;
+    rdfs:label "Demand Fulfillment Profile" .
+
+#################################################################
+# Energy model vocabulary
+#################################################################
+
+kg:EnergyModel a owl:Class ;
+    rdfs:label "Energy Model" .
+
+kg:OperationBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
+    rdfs:label "OperationB Energy Model" .
+
+kg:AssemblyBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
+    rdfs:label "AssemblyB Energy Model" .
+
+kg:ExtendedConveyorBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
+    rdfs:label "Extended ConveyorB Energy Model" .
+
+kg:ConveyorAEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
+    rdfs:label "ConveyorA Energy Model" .
+
+kg:NegligibleEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
+    rdfs:label "Negligible Energy Model" .
+
+#################################################################
+# Object properties
+#################################################################
+
+kg:hasCapabilityProfile a owl:ObjectProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range kg:CapabilityProfile ;
+    rdfs:label "has capability profile" .
+
+kg:hasEnergyModel a owl:ObjectProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range kg:EnergyModel ;
+    rdfs:label "has energy model" .
+
+kg:hasParameterFact a owl:ObjectProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range kg:ParameterFact ;
+    rdfs:label "has parameter fact" .
+
+kg:hasSourceOfTruth a owl:ObjectProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range kg:SourceOfTruth ;
+    rdfs:label "has source of truth" .
+
+kg:hasMember a owl:ObjectProperty ;
+    rdfs:domain kg:ParallelGroup ;
+    rdfs:range kg:ExecutableObject ;
+    rdfs:label "has member" .
+
+kg:hasTimetable a owl:ObjectProperty ;
+    rdfs:domain kg:ExecutableObject ;
+    rdfs:range kg:Timetable ;
+    rdfs:label "has timetable" .
+
+kg:hasScheduleEntry a owl:ObjectProperty ;
+    rdfs:domain kg:Timetable ;
+    rdfs:range kg:ScheduleEntry ;
+    rdfs:label "has schedule entry" .
+
+kg:hasDemandPolicy a owl:ObjectProperty ;
+    rdfs:domain kg:DemandNode ;
+    rdfs:range kg:DemandPolicy ;
+    rdfs:label "has demand policy" .
+
+kg:fulfillsDemandFrom a owl:ObjectProperty ;
+    rdfs:domain kg:DemandNode ;
+    rdfs:range kg:FinishedGoodsInventory ;
+    rdfs:label "fulfills demand from" .
+
+kg:feedsInto a owl:ObjectProperty ;
+    rdfs:domain kg:FlowObject ;
+    rdfs:range kg:FlowObject ;
+    rdfs:label "feeds into" .
+
+kg:consumesFrom a owl:ObjectProperty ;
+    rdfs:domain kg:ExecutableObject ;
+    rdfs:range kg:FlowObject ;
+    rdfs:label "consumes from" .
+
+kg:producesTo a owl:ObjectProperty ;
+    rdfs:domain kg:ExecutableObject ;
+    rdfs:range kg:FlowObject ;
+    rdfs:label "produces to" .
+
+kg:controlsDemandFor a owl:ObjectProperty ;
+    rdfs:domain kg:DemandNode ;
+    rdfs:range kg:ScenarioObject ;
+    rdfs:label "controls demand for" .
+
+kg:scrapsTo a owl:ObjectProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range kg:ScenarioObject ;
+    rdfs:label "scraps to" .
+
+#################################################################
+# Datatype properties
+#################################################################
+
+kg:objectName a owl:DatatypeProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range xsd:string ;
+    rdfs:label "object name" .
+
+kg:isMachineLike a owl:DatatypeProperty ;
+    rdfs:domain kg:ScenarioObject ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is machine-like" .
+
+kg:parameterName a owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:string ;
+    rdfs:label "parameter name" .
+
+kg:parameterValue a owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:double ;
+    rdfs:label "parameter value" .
+
+kg:parameterUnit a owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:string ;
+    rdfs:label "parameter unit" .
+
+kg:isLocked a owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is locked" .
+
+kg:sourceType a owl:DatatypeProperty ;
+    rdfs:domain kg:SourceOfTruth ;
+    rdfs:range xsd:string ;
+    rdfs:label "source type" .
+
+kg:sourcePath a owl:DatatypeProperty ;
+    rdfs:domain kg:SourceOfTruth ;
+    rdfs:range xsd:string ;
+    rdfs:label "source path" .
+
+kg:sourceField a owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:string ;
+    rdfs:label "source field" .
+
+kg:calendarName a owl:DatatypeProperty ;
+    rdfs:domain kg:Timetable ;
+    rdfs:range xsd:string ;
+    rdfs:label "calendar name" .
+
+kg:dayOfWeek a owl:DatatypeProperty ;
+    rdfs:domain kg:ScheduleEntry ;
+    rdfs:range xsd:string ;
+    rdfs:label "day of week" .
+
+kg:startMinute a owl:DatatypeProperty ;
+    rdfs:domain kg:ScheduleEntry ;
+    rdfs:range xsd:integer ;
+    rdfs:label "start minute" .
+
+kg:endMinute a owl:DatatypeProperty ;
+    rdfs:domain kg:ScheduleEntry ;
+    rdfs:range xsd:integer ;
+    rdfs:label "end minute" .
+
+kg:isOpenWindow a owl:DatatypeProperty ;
+    rdfs:domain kg:ScheduleEntry ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is open window" .
+
+kg:demandFrequency a owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:string ;
+    rdfs:label "demand frequency" .
+
+kg:demandVariationMinFactor a owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:double ;
+    rdfs:label "demand variation min factor" .
+
+kg:demandVariationMaxFactor a owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:double ;
+    rdfs:label "demand variation max factor" .
+
+kg:backlogAllowed a owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "backlog allowed" .
+
+kg:mustEventuallyFulfill a owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "must eventually fulfill" .

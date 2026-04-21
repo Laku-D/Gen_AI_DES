@@ -1,23 +1,26 @@
 {
   "scenario_id": "sample",
+  "input_mode": "eventlog",
   "description": "Original sample/demo scenario from the current Gen_AI_DES entry script.",
   "data_sources": {
-    "eventlog_path": ".\\data\\eventlog_sample.csv",
-    "line_data_path": null,
-    "press_eventlog_path": null
+    "eventlog_path": ".\\data\\eventlog_sample.csv"
+  },
+  "pipeline": {
+    "input_loader": "kg.eventlog_loader:load_eventlog_inputs",
+    "ir_extractor": "kg.extractors.eventlog_ir_extractor:extract_eventlog_ir"
   },
   "blueprints": {
     "active_path": ".\\blueprints\\Blueprint active.py",
     "utilization_path": ".\\blueprints\\Blueprint utilization.py"
   },
   "builder_inputs": {
-    "buffers_info": "No buffers specified in this sample run.",
-    "defect_info": "No defects specified in this sample run.",
-    "cpd_info": "No CPD constraints specified in this sample run."
+    "buffers_info_path": ".\\data\\sample_inputs\\sample_buffers_info.txt",
+    "defect_info_path": ".\\data\\sample_inputs\\sample_defect_info.txt",
+    "cpd_info_path": ".\\data\\sample_inputs\\sample_cpd_info.txt"
   },
-  "gate_profiles": {
-    "baseline_constraints_path": ".\\config\\baseline_constraints_sample.json",
-    "proposal_constraints_path": ".\\config\\proposal_constraints_sample.json"
+  "kg": {
+    "enabled": false,
+    "builder_grounding_enabled": false
   },
   "artifacts": {
     "default_run_dir": ".\\runs\\baseline"

@@ -1,26 +1,124 @@
 {
   "scenario_id": "cfs_line",
-  "description": "CFS line industrial scenario for thesis evaluation.",
+  "input_mode": "hybrid_line",
+  "description": "CFS line industrial scenario for thesis evaluation (hybrid-input version).",
   "data_sources": {
-    "eventlog_path": null,
     "line_data_path": ".\\data\\CFSLineData.xlsx",
     "press_eventlog_path": ".\\data\\Press1_event_log.xlsx",
     "project_description_path": ".\\data\\Project work CFS line.docx"
+  },
+  "pipeline": {
+    "input_loader": "kg.hybrid_line_loader:load_hybrid_line_inputs",
+    "ir_extractor": "kg.extractors.hybrid_line_ir_extractor:extract_hybrid_line_ir"
   },
   "blueprints": {
     "active_path": ".\\blueprints\\Blueprint active.py",
     "utilization_path": ".\\blueprints\\Blueprint utilization.py"
   },
   "builder_inputs": {
-    "buffers_info": "To be generated from CFS line data and project description.",
-    "defect_info": "To be generated from CFS quality logic / defect assumptions.",
-    "cpd_info": "To be generated from CFS-specific process and energy constraints."
+    "buffers_info_path": ".\\data\\cfs_inputs\\cfs_buffers_info.txt",
+    "defect_info_path": ".\\data\\cfs_inputs\\cfs_defect_info.txt",
+    "cpd_info_path": ".\\data\\cfs_inputs\\cfs_cpd_info.txt"
   },
-  "gate_profiles": {
-    "baseline_constraints_path": ".\\config\\baseline_constraints_cfs.json",
-    "proposal_constraints_path": ".\\config\\proposal_constraints_cfs.json"
+  "semantic_overrides": {
+    "OP40": {
+      "semantic_type": "Assembly",
+      "capability_profile": "AssemblyProfile",
+      "energy_model": "AssemblyBEnergyModel",
+      "is_machine_like": true,
+      "attributes": {
+        "node_category": "Assembly"
+      },
+      "enforcement": "hard",
+      "reason": "OP40 joins one main part and one carbon-fiber stripe."
+    }
+  },
+  "core_nodes": [
+    {
+      "node_id": "SourceParts",
+      "semantic_type": "Source",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Source"
+      }
+    },
+    {
+      "node_id": "SourceCarbonFiberStripes",
+      "semantic_type": "Source",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Source"
+      }
+    },
+    {
+      "node_id": "SinkParts",
+      "semantic_type": "Sink",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Sink"
+      }
+    },
+    {
+      "node_id": "SinkDefects",
+      "semantic_type": "Sink",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Sink"
+      }
+    },
+    {
+      "node_id": "StoreFGI",
+      "semantic_type": "FinishedGoodsInventory",
+      "capability_profile": "FGIStoreProfile",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Store"
+      },
+      "parameter_facts": [
+        {
+          "name": "capacity",
+          "value": 20,
+          "unit": "parts",
+          "locked": false,
+          "source_ref": "buffers_info"
+        }
+      ]
+    },
+    {
+      "node_id": "Demand1",
+      "semantic_type": "DemandNode",
+      "capability_profile": "DemandFulfillmentProfile",
+      "is_machine_like": false,
+      "attributes": {
+        "node_category": "Demand"
+      }
+    }
+  ],
+  "kg": {
+    "enabled": true,
+    "builder_grounding_enabled": true,
+    "data_graph_path": ".\\kg\\models\\cfs_line_graph.ttl",
+    "ontology_path": ".\\kg\\ontology\\production_system_ontology.ttl",
+    "rules_path": ".\\kg\\rules\\cfs_action_rules.json"
   },
   "artifacts": {
     "default_run_dir": ".\\runs\\cfs_line"
-  }
+  },
+  "production_calendar": {
+    "mon_fri": [["00:00", "24:00"]],
+    "sat": [["13:30", "23:00"]],
+    "sun": [["12:30", "24:00"]]
+  },
+  "builder_notes": [
+    "OP40 joins one main part and one carbon-fiber stripe.",
+    "PG70 is represented by three parallel identical presses.",
+    "C1 is a passive transport conveyor with negligible energy accounting.",
+    "OP20 and OP120 are conveyor objects with speed and length defined in the conveyor/buffer data.",
+    "Production calendar for this scenario: Monday to Friday runs continuously for 24 hours per day.",
+    "Saturday production window is 13:30 to 23:00.",
+    "Sunday production window is 12:30 to 24:00.",
+    "The baseline simulation must implement this production calendar explicitly in executable logic, not only as comments.",
+    "When production is closed, machines must wait for the next valid production window before processing continues.",
+    "Backlog must be represented as numeric bookkeeping state for unmet demand and KPI tracking, not as a directly mutated SimPy Container."
+  ]
 }

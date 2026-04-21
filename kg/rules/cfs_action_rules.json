@@ -1,0 +1,488 @@
+{
+  "schema_version": "2.0",
+  "scenario_id": "cfs_line",
+  "description": "Unified action-policy layer for the CFS line. Actions are compiled through semantic type + capability profile + parameter facts + policy rules.",
+
+  "global_forbidden_actions": [
+    {
+      "action_key": "overtime",
+      "reason": "Overtime strategies are not allowed."
+    },
+    {
+      "action_key": "shutdown_strategy",
+      "reason": "Shutdown strategies are not allowed."
+    },
+    {
+      "action_key": "operation_reordering",
+      "reason": "The order of operations cannot be changed."
+    }
+  ],
+
+  "global_scope_policy": {
+    "default_scope": "whole_process_step",
+    "description": "Any improvement must be applied at process-step level, not to an arbitrary fragment of a step."
+  },
+
+  "scope_rules": {
+    "stage_scope_rules": {
+      "PG70": {
+        "stage_type": "ParallelStage",
+        "scope": "whole_stage",
+        "members": [
+          "OP70_1",
+          "OP70_2",
+          "OP70_3"
+        ],
+        "must_apply_to_all_members": true,
+        "allowed_stage_level_actions": [
+          "increase_availability",
+          "decrease_processing_time",
+          "decrease_setup_time",
+          "decrease_down_time",
+          "decrease_power_level",
+          "add_parallel_operation"
+        ],
+        "disallowed_member_isolated_actions": [
+          "increase_availability",
+          "decrease_processing_time",
+          "decrease_setup_time",
+          "decrease_down_time",
+          "decrease_power_level"
+        ],
+        "reason": "OP70 is one logical process step implemented by three parallel presses; admissible improvements must be compiled at stage level."
+      }
+    }
+  },
+
+  "parameter_locks": {
+    "OP70_1": {
+      "locked_parameters": [
+        "process_time_distribution",
+        "process_time_distribution_parameters",
+        "process_time"
+      ],
+      "source_of_truth": "Press1_event_log.xlsx",
+      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+    },
+    "OP70_2": {
+      "locked_parameters": [
+        "process_time_distribution",
+        "process_time_distribution_parameters",
+        "process_time"
+      ],
+      "source_of_truth": "Press1_event_log.xlsx",
+      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+    },
+    "OP70_3": {
+      "locked_parameters": [
+        "process_time_distribution",
+        "process_time_distribution_parameters",
+        "process_time"
+      ],
+      "source_of_truth": "Press1_event_log.xlsx",
+      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+    },
+    "PG70": {
+      "locked_parameters": [
+        "process_time_distribution",
+        "process_time_distribution_parameters",
+        "process_time"
+      ],
+      "source_of_truth": "Press1_event_log.xlsx",
+      "reason": "Stage-level OP70 process-time changes are locked because the distribution and parameters must come from the event log."
+    },
+    "C1": {
+      "locked_parameters": [
+        "length"
+      ],
+      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "reason": "Physical conveyor length is a fixed design fact."
+    },
+    "OP20": {
+      "locked_parameters": [
+        "length"
+      ],
+      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "reason": "Physical conveyor length is a fixed design fact."
+    },
+    "OP120": {
+      "locked_parameters": [
+        "length"
+      ],
+      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "reason": "Physical conveyor length is a fixed design fact."
+    }
+  },
+
+  "action_rules": {
+    "increase_availability": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "Conveyor",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "StandardOperationProfile",
+        "AssemblyProfile",
+        "WasherConveyorProfile",
+        "CuringConveyorProfile",
+        "ParallelStageProfile"
+      ],
+      "max_relative_increase": 0.05,
+      "parameter_mapping": [
+        "availability"
+      ],
+      "hard_constraints": [
+        "Resulting availability must not exceed 100%.",
+        "For ParallelStage targets, all member machines must be changed consistently.",
+        "Locked parameters and forbidden targets remain non-editable."
+      ],
+      "examples": [
+        "better maintenance work",
+        "improved robot programming"
+      ]
+    },
+
+    "decrease_processing_time": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "StandardOperationProfile",
+        "AssemblyProfile",
+        "ParallelStageProfile"
+      ],
+      "max_relative_decrease": 0.10,
+      "parameter_mapping": [
+        "process_time"
+      ],
+      "hard_constraints": [
+        "The decrease is capped at 10% relative to the current baseline value.",
+        "For ParallelStage targets, all member machines must be changed consistently.",
+        "Locked process-time parameters must not be modified."
+      ],
+      "examples": [
+        "improved robot programming"
+      ]
+    },
+
+    "increase_transport_speed": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Conveyor"
+      ],
+      "supported_profiles": [
+        "PassiveTransportProfile",
+        "WasherConveyorProfile",
+        "CuringConveyorProfile"
+      ],
+      "max_relative_increase": 0.10,
+      "parameter_mapping": [
+        "speed"
+      ],
+      "hard_constraints": [
+        "Only conveyors with an explicit speed parameter may receive this action.",
+        "The operation order must not change.",
+        "Physical conveyor length remains fixed."
+      ],
+      "examples": [
+        "higher conveyor speed"
+      ]
+    },
+
+    "decrease_setup_time": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "StandardOperationProfile",
+        "AssemblyProfile",
+        "ParallelStageProfile"
+      ],
+      "max_relative_decrease": 0.30,
+      "parameter_mapping": [
+        "setup_time"
+      ],
+      "hard_constraints": [
+        "The decrease is capped at 30% relative to the current baseline value.",
+        "For ParallelStage targets, all member machines must be changed consistently.",
+        "If setup-time data is externally defined, the change must remain representable in the model."
+      ],
+      "examples": [
+        "SMED project"
+      ]
+    },
+
+    "decrease_down_time": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "Conveyor",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "StandardOperationProfile",
+        "AssemblyProfile",
+        "WasherConveyorProfile",
+        "CuringConveyorProfile",
+        "ParallelStageProfile"
+      ],
+      "max_relative_decrease": 0.20,
+      "parameter_mapping": [
+        "mttr"
+      ],
+      "hard_constraints": [
+        "The decrease is capped at 20% relative to the current baseline value.",
+        "For ParallelStage targets, all member machines must be changed consistently.",
+        "Derived availability and MTTR values must remain physically meaningful."
+      ],
+      "examples": [
+        "more operators monitoring the machines"
+      ]
+    },
+
+    "increase_buffer_capacity": {
+      "enabled": true,
+      "scope": "buffer_or_storage_object",
+      "allowed_target_types": [
+        "Buffer",
+        "Store"
+      ],
+      "supported_profiles": [
+        "FiniteBufferProfile",
+        "FGIStoreProfile"
+      ],
+      "allowed_targets": [
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "StoreFGI"
+      ],
+      "parameter_mapping": [
+        "capacity"
+      ],
+      "hard_constraints": [
+        "Capacity must remain a positive integer.",
+        "Capacity changes must stay within configured scenario limits when such limits are defined.",
+        "The target must be a real storage-like object, not an arbitrary machine."
+      ],
+      "examples": [
+        "increase buffer capacity",
+        "increase FGI capacity"
+      ]
+    },
+
+    "add_buffer": {
+      "enabled": true,
+      "scope": "topology_extension",
+      "compiler_support": "deferred_topology_extension",
+      "allowed_target_types": [
+        "Buffer"
+      ],
+      "supported_profiles": [],
+      "allowed_insertion_zones": [
+        "between existing sequential process steps",
+        "before or after bottleneck stages",
+        "washer release-control context around OP20/B1"
+      ],
+      "hard_constraints": [
+        "The operation order must not be changed.",
+        "New storage must preserve valid upstream and downstream topology.",
+        "Assembly requirements and material synchronization constraints must remain satisfiable."
+      ],
+      "examples": [
+        "add an investment buffer before a constrained stage"
+      ]
+    },
+
+    "add_parallel_operation": {
+      "enabled": true,
+      "scope": "process_step_extension",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "ParallelStageProfile"
+      ],
+      "parameter_mapping": [
+        "number_of_parallel_units"
+      ],
+      "hard_constraints": [
+        "The new parallel operation must preserve operation order.",
+        "If applied to an existing ParallelStage, the action is stage-level, not member-isolated.",
+        "The downstream merge point must remain structurally valid."
+      ],
+      "examples": [
+        "add a parallel operation as an investment measure"
+      ]
+    },
+
+    "decrease_power_level": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "Operation",
+        "Assembly",
+        "Conveyor",
+        "ParallelStage"
+      ],
+      "supported_profiles": [
+        "StandardOperationProfile",
+        "AssemblyProfile",
+        "WasherConveyorProfile",
+        "CuringConveyorProfile",
+        "ParallelStageProfile"
+      ],
+      "max_relative_decrease": 0.10,
+      "parameter_mapping": [
+        "working_power",
+        "waiting_power",
+        "transition_consumption",
+        "power"
+      ],
+      "hard_constraints": [
+        "The decrease is capped at 10% relative to the current baseline value.",
+        "For ParallelStage targets, all member machines must be changed consistently when the action is stage-level.",
+        "Only parameters that actually exist for the target's energy model may be modified."
+      ],
+      "examples": [
+        "optimizing setpoints",
+        "implementing energy-saving modes"
+      ]
+    },
+
+    "washer_sub_batch_release": {
+      "enabled": true,
+      "scope": "washer_control_policy",
+      "compiler_support": "compound_policy_action",
+      "allowed_targets": [
+        "OP20"
+      ],
+      "allowed_target_types": [
+        "Conveyor"
+      ],
+      "supported_profiles": [
+        "WasherConveyorProfile"
+      ],
+      "decision_variables": [
+        "buffer_capacity",
+        "reorder_point",
+        "sub_batch_size"
+      ],
+      "objective_hints": [
+        "increase idle time at OP20",
+        "reduce SEC",
+        "avoid reducing TH",
+        "keep WIP acceptable"
+      ],
+      "hard_constraints": [
+        "This action is specific to the washer optimization problem.",
+        "Release logic must not change the operation order.",
+        "Reorder point and sub-batch logic must remain coupled to the post-washer buffer state."
+      ]
+    }
+  },
+
+  "target_overrides": {
+    "C1": {
+      "special_roles": [
+        "passive_transport_conveyor"
+      ],
+      "preferred_actions": [
+        "increase_transport_speed"
+      ],
+      "notes": [
+        "C1 has no modeled failure or energy profile and should only expose transport-speed improvement."
+      ]
+    },
+
+    "OP20": {
+      "special_roles": [
+        "washer",
+        "high_processing_power_conveyor"
+      ],
+      "preferred_actions": [
+        "increase_availability",
+        "decrease_down_time",
+        "increase_transport_speed",
+        "decrease_power_level",
+        "washer_sub_batch_release"
+      ]
+    },
+
+    "OP120": {
+      "special_roles": [
+        "curing_conveyor"
+      ],
+      "preferred_actions": [
+        "increase_availability",
+        "decrease_down_time",
+        "increase_transport_speed",
+        "decrease_power_level"
+      ]
+    },
+
+    "PG70": {
+      "special_roles": [
+        "press_parallel_stage"
+      ],
+      "preferred_actions": [
+        "increase_availability",
+        "decrease_setup_time",
+        "decrease_down_time",
+        "decrease_power_level",
+        "add_parallel_operation"
+      ]
+    },
+
+    "StoreFGI": {
+      "special_roles": [
+        "finished_goods_inventory"
+      ],
+      "preferred_actions": [
+        "increase_buffer_capacity"
+      ]
+    },
+
+    "OP100": {
+      "special_roles": [
+        "measuring_station",
+        "defect_scrap_point"
+      ],
+      "notes": [
+        "The project fixes 5% defects at OP100; defect behavior is a scenario fact, not an improvement lever in this action-rule version."
+      ]
+    }
+  },
+
+  "notes_for_compiler": {
+    "compile_actions_from_profile_and_parameter_facts": true,
+    "treat_parallel_stage_as_first_class_target": true,
+    "prefer_stage_level_actions_for_parallel_stages": true,
+    "disallow_member_isolated_actions_when_stage_scope_rule_exists": true,
+    "respect_parameter_locks_before_generating_action_candidates": true,
+    "use_graph_parameter_facts_when_available": true,
+    "skip_topology_extension_actions_without_insertion_model": true
+  }
+}

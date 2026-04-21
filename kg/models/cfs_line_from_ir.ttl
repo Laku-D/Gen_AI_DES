@@ -1,0 +1,1112 @@
+@prefix kg: <http://example.org/kg#> .
+@prefix scn: <http://example.org/cfs#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+scn:Demand1 a kg:DemandNode ;
+    kg:fulfillsDemandFrom scn:StoreFGI ;
+    kg:hasCapabilityProfile kg:DemandFulfillmentProfile ;
+    kg:hasDemandPolicy scn:DemandPolicy1 ;
+    kg:isMachineLike false ;
+    kg:objectName "Demand1" .
+
+scn:SOT_defect_info a kg:SourceOfTruth ;
+    kg:objectName "SOT_defect_info" ;
+    kg:sourcePath "C:\\Users\\David\\Projects\\Gen_AI_DES\\data\\cfs_inputs\\cfs_defect_info.txt" ;
+    kg:sourceType "business_logic_text" .
+
+scn:B1__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 4e+00 .
+
+scn:B1__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 5e+00 .
+
+scn:B2__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 6e+00 .
+
+scn:B2__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 0e+00 .
+
+scn:B3__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 1e+02 .
+
+scn:B3__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 0e+00 .
+
+scn:B4__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 2e+00 .
+
+scn:B4__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1e+01 .
+
+scn:B5__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 3e+00 .
+
+scn:B5__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 3.2e+01 .
+
+scn:B6__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 3e+00 .
+
+scn:B6__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 3.2e+01 .
+
+scn:B7__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 2e+01 .
+
+scn:B7__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 0e+00 .
+
+scn:B8__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 5e+00 .
+
+scn:B8__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 0e+00 .
+
+scn:C1__length a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "length" ;
+    kg:parameterUnit "m" ;
+    kg:parameterValue 1.5e+01 .
+
+scn:C1__speed a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "speed" ;
+    kg:parameterUnit "m/s" ;
+    kg:parameterValue 1e-01 .
+
+scn:DemandPolicy1 a kg:DemandPolicy,
+        kg:WeeklyDemandPolicy ;
+    kg:backlogAllowed true ;
+    kg:demandFrequency "weekly" ;
+    kg:demandVariationMaxFactor 1.05e+00 ;
+    kg:demandVariationMinFactor 9.5e-01 ;
+    kg:mustEventuallyFulfill true ;
+    kg:objectName "DemandPolicy1" .
+
+scn:OP10 a kg:Operation ;
+    kg:consumesFrom scn:SourceParts ;
+    kg:feedsInto scn:C1 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP10__availability,
+        scn:OP10__mttr,
+        scn:OP10__process_time,
+        scn:OP10__waiting_power,
+        scn:OP10__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP10" ;
+    kg:producesTo scn:C1 .
+
+scn:OP100__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 8.5e+01 .
+
+scn:OP100__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 8.3e+01 .
+
+scn:OP100__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.5e+01 .
+
+scn:OP100__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 4e-01 .
+
+scn:OP100__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP10__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.2e+01 .
+
+scn:OP10__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 8.5e+01 .
+
+scn:OP10__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.5e+01 .
+
+scn:OP10__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2e-01 .
+
+scn:OP10__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP110__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 8.8e+01 .
+
+scn:OP110__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 8.3e+01 .
+
+scn:OP110__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.4e+01 .
+
+scn:OP110__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2e-01 .
+
+scn:OP110__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 6e-01 .
+
+scn:OP120__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 8.1e+01 .
+
+scn:OP120__length a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "length" ;
+    kg:parameterUnit "m" ;
+    kg:parameterValue 1.65e+01 .
+
+scn:OP120__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.3904e+04 .
+
+scn:OP120__speed a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "speed" ;
+    kg:parameterUnit "m/s" ;
+    kg:parameterValue 1.7e-02 .
+
+scn:OP120__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1.8e+01 .
+
+scn:OP130__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9e+01 .
+
+scn:OP130__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 7.1e+01 .
+
+scn:OP130__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.5e+01 .
+
+scn:OP130__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 3e-01 .
+
+scn:OP130__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 6e-01 .
+
+scn:OP20 a kg:Conveyor ;
+    kg:consumesFrom scn:C1 ;
+    kg:feedsInto scn:B1 ;
+    kg:hasCapabilityProfile kg:WasherConveyorProfile ;
+    kg:hasEnergyModel kg:ExtendedConveyorBEnergyModel ;
+    kg:hasParameterFact scn:OP20__availability,
+        scn:OP20__length,
+        scn:OP20__mttr,
+        scn:OP20__speed,
+        scn:OP20__transition_consumption,
+        scn:OP20__waiting_power,
+        scn:OP20__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP20" ;
+    kg:producesTo scn:B1 .
+
+scn:OP20__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 8e+01 .
+
+scn:OP20__length a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "length" ;
+    kg:parameterUnit "m" ;
+    kg:parameterValue 2e+01 .
+
+scn:OP20__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 3.36e+02 .
+
+scn:OP20__speed a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "speed" ;
+    kg:parameterUnit "m/s" ;
+    kg:parameterValue 3.2e-02 .
+
+scn:OP20__transition_consumption a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "transition_consumption" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2.4e+01 .
+
+scn:OP20__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 3e+00 .
+
+scn:OP20__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2.6e+01 .
+
+scn:OP30 a kg:Operation ;
+    kg:consumesFrom scn:B1 ;
+    kg:feedsInto scn:B2 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP30__availability,
+        scn:OP30__mttr,
+        scn:OP30__process_time,
+        scn:OP30__waiting_power,
+        scn:OP30__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP30" ;
+    kg:producesTo scn:B2 .
+
+scn:OP30__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 7.5e+01 .
+
+scn:OP30__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1e+02 .
+
+scn:OP30__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.5e+01 .
+
+scn:OP30__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 3e-01 .
+
+scn:OP30__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP40 a kg:Assembly ;
+    kg:consumesFrom scn:B2,
+        scn:SourceCarbonFiberStripes ;
+    kg:feedsInto scn:B3 ;
+    kg:hasCapabilityProfile kg:AssemblyProfile ;
+    kg:hasEnergyModel kg:AssemblyBEnergyModel ;
+    kg:hasParameterFact scn:OP40__availability,
+        scn:OP40__mttr,
+        scn:OP40__process_time,
+        scn:OP40__waiting_power,
+        scn:OP40__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP40" ;
+    kg:producesTo scn:B3 .
+
+scn:OP40__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 7.7e+01 .
+
+scn:OP40__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1e+02 .
+
+scn:OP40__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.3e+01 .
+
+scn:OP40__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2e-01 .
+
+scn:OP40__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP50 a kg:Operation ;
+    kg:consumesFrom scn:B3 ;
+    kg:feedsInto scn:B4 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP50__availability,
+        scn:OP50__mttr,
+        scn:OP50__process_time,
+        scn:OP50__waiting_power,
+        scn:OP50__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP50" ;
+    kg:producesTo scn:B4 .
+
+scn:OP50__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.7e+01 .
+
+scn:OP50__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 9.3e+01 .
+
+scn:OP50__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.5e+01 .
+
+scn:OP50__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 4e-01 .
+
+scn:OP50__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP60 a kg:Operation ;
+    kg:consumesFrom scn:B4 ;
+    kg:feedsInto scn:B5 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP60__availability,
+        scn:OP60__mttr,
+        scn:OP60__process_time,
+        scn:OP60__waiting_power,
+        scn:OP60__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP60" ;
+    kg:producesTo scn:B5 .
+
+scn:OP60__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.7e+01 .
+
+scn:OP60__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.2e+02 .
+
+scn:OP60__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.8e+01 .
+
+scn:OP60__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e-01 .
+
+scn:OP60__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP70_1 a kg:Operation ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP70_1__availability,
+        scn:OP70_1__mttr,
+        scn:OP70_1__process_time,
+        scn:OP70_1__waiting_power,
+        scn:OP70_1__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP70_1" .
+
+scn:OP70_1__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.667e+01 .
+
+scn:OP70_1__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.94e+02 .
+
+scn:OP70_1__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked true ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 9.393e+01 .
+
+scn:OP70_1__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP70_1__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP70_2 a kg:Operation ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP70_2__availability,
+        scn:OP70_2__mttr,
+        scn:OP70_2__process_time,
+        scn:OP70_2__waiting_power,
+        scn:OP70_2__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP70_2" .
+
+scn:OP70_2__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.667e+01 .
+
+scn:OP70_2__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.94e+02 .
+
+scn:OP70_2__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked true ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 9.393e+01 .
+
+scn:OP70_2__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP70_2__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP70_3 a kg:Operation ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP70_3__availability,
+        scn:OP70_3__mttr,
+        scn:OP70_3__process_time,
+        scn:OP70_3__waiting_power,
+        scn:OP70_3__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP70_3" .
+
+scn:OP70_3__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.667e+01 .
+
+scn:OP70_3__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.94e+02 .
+
+scn:OP70_3__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked true ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 9.393e+01 .
+
+scn:OP70_3__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP70_3__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_press_eventlog ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e+00 .
+
+scn:OP80 a kg:Operation ;
+    kg:consumesFrom scn:B6 ;
+    kg:feedsInto scn:B7 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP80__availability,
+        scn:OP80__mttr,
+        scn:OP80__process_time,
+        scn:OP80__waiting_power,
+        scn:OP80__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP80" ;
+    kg:producesTo scn:B7 .
+
+scn:OP80__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 9.7e+01 .
+
+scn:OP80__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 2.2e+02 .
+
+scn:OP80__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.8e+01 .
+
+scn:OP80__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 1e-01 .
+
+scn:OP80__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 5e-01 .
+
+scn:OP90 a kg:Operation ;
+    kg:consumesFrom scn:B7 ;
+    kg:feedsInto scn:B8 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP90__availability,
+        scn:OP90__mttr,
+        scn:OP90__process_time,
+        scn:OP90__waiting_power,
+        scn:OP90__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP90" ;
+    kg:producesTo scn:B8 .
+
+scn:OP90__availability a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "availability" ;
+    kg:parameterUnit "%" ;
+    kg:parameterValue 8.8e+01 .
+
+scn:OP90__mttr a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "mttr" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 8.3e+01 .
+
+scn:OP90__process_time a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "process_time" ;
+    kg:parameterUnit "s" ;
+    kg:parameterValue 1.4e+01 .
+
+scn:OP90__waiting_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "waiting_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 2e-01 .
+
+scn:OP90__working_power a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_line_data ;
+    kg:isLocked false ;
+    kg:parameterName "working_power" ;
+    kg:parameterUnit "kW" ;
+    kg:parameterValue 6e-01 .
+
+scn:PG70 a kg:ParallelGroup ;
+    kg:feedsInto scn:B6 ;
+    kg:hasCapabilityProfile kg:ParallelStageProfile ;
+    kg:hasMember scn:OP70_1,
+        scn:OP70_2,
+        scn:OP70_3 ;
+    kg:hasParameterFact scn:PG70__number_of_parallel_units ;
+    kg:isMachineLike false ;
+    kg:objectName "PG70" .
+
+scn:PG70__number_of_parallel_units a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_cpd_info ;
+    kg:isLocked false ;
+    kg:parameterName "number_of_parallel_units" ;
+    kg:parameterUnit "count" ;
+    kg:parameterValue 3e+00 .
+
+scn:SOT_cpd_info a kg:SourceOfTruth ;
+    kg:objectName "SOT_cpd_info" ;
+    kg:sourcePath "C:\\Users\\David\\Projects\\Gen_AI_DES\\data\\cfs_inputs\\cfs_cpd_info.txt" ;
+    kg:sourceType "business_logic_text" .
+
+scn:SinkDefects a kg:Sink ;
+    kg:isMachineLike false ;
+    kg:objectName "SinkDefects" .
+
+scn:SinkParts a kg:Sink ;
+    kg:isMachineLike false ;
+    kg:objectName "SinkParts" .
+
+scn:SourceCarbonFiberStripes a kg:Source ;
+    kg:isMachineLike false ;
+    kg:objectName "SourceCarbonFiberStripes" .
+
+scn:SourceParts a kg:Source ;
+    kg:feedsInto scn:OP10 ;
+    kg:isMachineLike false ;
+    kg:objectName "SourceParts" .
+
+scn:StoreFGI__capacity a kg:ParameterFact ;
+    kg:hasSourceOfTruth scn:SOT_buffers_info ;
+    kg:isLocked false ;
+    kg:parameterName "capacity" ;
+    kg:parameterUnit "parts" ;
+    kg:parameterValue 2e+01 .
+
+scn:Timetable1__Fri_0_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Fri" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Fri_0_1440" ;
+    kg:startMinute 0 .
+
+scn:Timetable1__Mon_0_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Mon" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Mon_0_1440" ;
+    kg:startMinute 0 .
+
+scn:Timetable1__Sat_810_1380 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Sat" ;
+    kg:endMinute 1380 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Sat_810_1380" ;
+    kg:startMinute 810 .
+
+scn:Timetable1__Sun_750_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Sun" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Sun_750_1440" ;
+    kg:startMinute 750 .
+
+scn:Timetable1__Thu_0_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Thu" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Thu_0_1440" ;
+    kg:startMinute 0 .
+
+scn:Timetable1__Tue_0_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Tue" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Tue_0_1440" ;
+    kg:startMinute 0 .
+
+scn:Timetable1__Wed_0_1440 a kg:ScheduleEntry ;
+    kg:dayOfWeek "Wed" ;
+    kg:endMinute 1440 ;
+    kg:isOpenWindow true ;
+    kg:objectName "Timetable1__Wed_0_1440" ;
+    kg:startMinute 0 .
+
+scn:B5 a kg:Buffer ;
+    kg:feedsInto scn:PG70 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B5__capacity,
+        scn:B5__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B5" .
+
+scn:B6 a kg:Buffer ;
+    kg:feedsInto scn:OP80 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B6__capacity,
+        scn:B6__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B6" .
+
+scn:OP100 a kg:Operation ;
+    kg:consumesFrom scn:B8 ;
+    kg:feedsInto scn:OP110 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP100__availability,
+        scn:OP100__mttr,
+        scn:OP100__process_time,
+        scn:OP100__waiting_power,
+        scn:OP100__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP100" ;
+    kg:producesTo scn:OP110 ;
+    kg:scrapsTo scn:SinkDefects .
+
+scn:OP130 a kg:Operation ;
+    kg:consumesFrom scn:OP120 ;
+    kg:feedsInto scn:StoreFGI ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP130__availability,
+        scn:OP130__mttr,
+        scn:OP130__process_time,
+        scn:OP130__waiting_power,
+        scn:OP130__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP130" ;
+    kg:producesTo scn:StoreFGI .
+
+scn:B1 a kg:Buffer ;
+    kg:feedsInto scn:OP30 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B1__capacity,
+        scn:B1__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B1" .
+
+scn:B2 a kg:Buffer ;
+    kg:feedsInto scn:OP40 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B2__capacity,
+        scn:B2__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B2" .
+
+scn:B3 a kg:Buffer ;
+    kg:feedsInto scn:OP50 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B3__capacity,
+        scn:B3__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B3" .
+
+scn:B4 a kg:Buffer ;
+    kg:feedsInto scn:OP60 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B4__capacity,
+        scn:B4__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B4" .
+
+scn:B7 a kg:Buffer ;
+    kg:feedsInto scn:OP90 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B7__capacity,
+        scn:B7__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B7" .
+
+scn:B8 a kg:Buffer ;
+    kg:feedsInto scn:OP100 ;
+    kg:hasCapabilityProfile kg:FiniteBufferProfile ;
+    kg:hasParameterFact scn:B8__capacity,
+        scn:B8__process_time ;
+    kg:isMachineLike false ;
+    kg:objectName "B8" .
+
+scn:C1 a kg:Conveyor ;
+    kg:feedsInto scn:OP20 ;
+    kg:hasCapabilityProfile kg:PassiveTransportProfile ;
+    kg:hasEnergyModel kg:NegligibleEnergyModel ;
+    kg:hasParameterFact scn:C1__length,
+        scn:C1__speed ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike false ;
+    kg:objectName "C1" .
+
+scn:OP110 a kg:Operation ;
+    kg:consumesFrom scn:OP100 ;
+    kg:feedsInto scn:OP120 ;
+    kg:hasCapabilityProfile kg:StandardOperationProfile ;
+    kg:hasEnergyModel kg:OperationBEnergyModel ;
+    kg:hasParameterFact scn:OP110__availability,
+        scn:OP110__mttr,
+        scn:OP110__process_time,
+        scn:OP110__waiting_power,
+        scn:OP110__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP110" ;
+    kg:producesTo scn:OP120 .
+
+scn:OP120 a kg:Conveyor ;
+    kg:consumesFrom scn:OP110 ;
+    kg:feedsInto scn:OP130 ;
+    kg:hasCapabilityProfile kg:CuringConveyorProfile ;
+    kg:hasEnergyModel kg:ConveyorAEnergyModel ;
+    kg:hasParameterFact scn:OP120__availability,
+        scn:OP120__length,
+        scn:OP120__mttr,
+        scn:OP120__speed,
+        scn:OP120__working_power ;
+    kg:hasTimetable scn:Timetable1 ;
+    kg:isMachineLike true ;
+    kg:objectName "OP120" ;
+    kg:producesTo scn:OP130 .
+
+scn:StoreFGI a kg:FinishedGoodsInventory ;
+    kg:feedsInto scn:SinkParts ;
+    kg:hasCapabilityProfile kg:FGIStoreProfile ;
+    kg:hasParameterFact scn:StoreFGI__capacity ;
+    kg:isMachineLike false ;
+    kg:objectName "StoreFGI" .
+
+scn:SOT_press_eventlog a kg:SourceOfTruth ;
+    kg:objectName "SOT_press_eventlog" ;
+    kg:sourcePath "C:\\Users\\David\\Projects\\Gen_AI_DES\\data\\Press1_event_log.xlsx" ;
+    kg:sourceType "eventlog" .
+
+scn:Timetable1 a kg:Timetable ;
+    kg:calendarName "DefaultProductionCalendar" ;
+    kg:hasScheduleEntry scn:Timetable1__Fri_0_1440,
+        scn:Timetable1__Mon_0_1440,
+        scn:Timetable1__Sat_810_1380,
+        scn:Timetable1__Sun_750_1440,
+        scn:Timetable1__Thu_0_1440,
+        scn:Timetable1__Tue_0_1440,
+        scn:Timetable1__Wed_0_1440 ;
+    kg:objectName "Timetable1" .
+
+scn:SOT_buffers_info a kg:SourceOfTruth ;
+    kg:objectName "SOT_buffers_info" ;
+    kg:sourcePath "C:\\Users\\David\\Projects\\Gen_AI_DES\\data\\cfs_inputs\\cfs_buffers_info.txt" ;
+    kg:sourceType "business_logic_text" .
+
+scn:SOT_line_data a kg:SourceOfTruth ;
+    kg:objectName "SOT_line_data" ;
+    kg:sourcePath "C:\\Users\\David\\Projects\\Gen_AI_DES\\data\\CFSLineData.xlsx" ;
+    kg:sourceType "spreadsheet" .
+
