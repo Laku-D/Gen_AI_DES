@@ -9,33 +9,43 @@ kg: a owl:Ontology ;
     rdfs:comment "Clean ontology aligned to the current pure ScenarioIR -> RDF compiler and Builder grounding summary." .
 
 #################################################################
-# Core classes
+# Core classes：
+#ScenarioObject
+#├── FlowObject
+#│   ├── ExecutableObject
+#│   │   └── MachineLikeObject
+#│   └── PassiveFlowObject
+#└── SupportingObject
 #################################################################
 
 kg:ScenarioObject a owl:Class ;
-    rdfs:label "Scenario Object" .
+    rdfs:label "Scenario Object" ;
+    rdfs:comment "场景中的总根对象类。凡是需要进入该生产系统知识图谱进行表达、约束或推理的对象，原则上都属于此类。"@zh .
 
 kg:FlowObject a owl:Class ;
     rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Flow Object" .
+    rdfs:label "Flow Object" ;
+    rdfs:comment "参与物料流、工艺流或物流连接关系的对象。它们通常构成生产系统主流程中的节点与连接载体。"@zh .
 
 kg:ExecutableObject a owl:Class ;
     rdfs:subClassOf kg:FlowObject ;
     rdfs:label "Executable Object" ;
-    rdfs:comment "Objects that execute in simulation time and may be constrained by a production timetable." .
+    rdfs:comment "在仿真时间中会发生执行行为的流对象，并且可能受生产日历、班表或时间窗口约束。"@zh .
 
 kg:MachineLikeObject a owl:Class ;
     rdfs:subClassOf kg:ExecutableObject ;
     rdfs:label "Machine-like Object" ;
-    rdfs:comment "Executable objects that behave like active stations and may participate in machine KPI accounting." .
+    rdfs:comment "具有工位型机器语义的可执行对象。它们通常表现为主动加工或装配站，并可能参与机器级 KPI、利用率、停机时间或能耗统计。"@zh .
 
 kg:PassiveFlowObject a owl:Class ;
     rdfs:subClassOf kg:FlowObject ;
-    rdfs:label "Passive Flow Object" .
+    rdfs:label "Passive Flow Object" ;
+    rdfs:comment "参与生产流动但自身不执行主动加工行为的对象。它们通常承担缓存、存储、承接或被动传递等作用。"@zh .
 
 kg:SupportingObject a owl:Class ;
     rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Supporting Object" .
+    rdfs:label "Supporting Object" ;
+    rdfs:comment "不直接作为主物料流对象存在，但用于支撑场景控制、语义说明、策略建模或分析约束的对象。"@zh .
 
 #################################################################
 # Domain classes used by the current builder
