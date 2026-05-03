@@ -134,7 +134,7 @@ class ScenarioLoader:
                 scenario_id=scenario_id,
             )
 
-        elif input_mode == "hybrid_line":
+        elif input_mode == "parameter":
             self._require_section_keys(
                 scenario,
                 section="data_sources",
@@ -145,7 +145,7 @@ class ScenarioLoader:
         else:
             raise ValueError(
                 f"Scenario '{scenario_id}' has unsupported input_mode='{input_mode}'. "
-                "Supported values: 'eventlog', 'hybrid_line'."
+                "Supported values: 'eventlog', 'parameter'."
             )
 
         # KG validation
@@ -174,7 +174,7 @@ class ScenarioLoader:
         if input_mode == "eventlog":
             self._assert_exists(data_sources["eventlog_path"], scenario_id, "data_sources.eventlog_path")
 
-        elif input_mode == "hybrid_line":
+        elif input_mode == "parameter":
             self._assert_exists(data_sources["line_data_path"], scenario_id, "data_sources.line_data_path")
             self._assert_exists(data_sources["press_eventlog_path"], scenario_id, "data_sources.press_eventlog_path")
 

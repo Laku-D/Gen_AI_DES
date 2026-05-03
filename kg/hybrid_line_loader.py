@@ -124,7 +124,8 @@ def load_hybrid_line_inputs(scenario: dict) -> dict:
         "defect_info": builder_texts["defect_info"],
         "cpd_info": builder_texts["cpd_info"],
         "source_summary": {
-            "input_mode": "hybrid_line",
+            "input_mode": "parameter",
+            "mode_name": "parameter mode",
             "line_data_path": line_data_path,
             "press_eventlog_path": press_eventlog_path,
         },

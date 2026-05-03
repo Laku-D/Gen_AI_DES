@@ -1,7 +1,7 @@
 {
   "scenario_id": "cfs_line",
-  "input_mode": "hybrid_line",
-  "description": "CFS line industrial scenario for thesis evaluation (hybrid-input version).",
+  "input_mode": "parameter",
+  "description": "CFS line industrial scenario for thesis evaluation (parameter-input version).",
   "data_sources": {
     "line_data_path": ".\\data\\CFSLineData.xlsx",
     "press_eventlog_path": ".\\data\\Press1_event_log.xlsx",

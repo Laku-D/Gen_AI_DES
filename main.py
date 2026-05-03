@@ -287,10 +287,16 @@ def main():
     cpd_info = loaded["cpd_info"]
     source_summary = loaded["source_summary"]
 
+    mode_names = {
+        "eventlog": "eventlog mode",
+        "parameter": "parameter mode",
+    }
+    mode_name = mode_names.get(input_mode, f"{input_mode} mode")
+
     print(f"Using scenario: {scenario_id}")
-    print(f"Input mode: {input_mode}")
+    print(f"Input mode: {mode_name}")
     for key, value in source_summary.items():
-        if key != "input_mode":
+        if key not in {"input_mode", "mode_name"}:
             print(f"{key}: {value}")
 
     print(stations_md)
