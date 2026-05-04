@@ -1,0 +1,6 @@
+CFS defect modeling notes:
+
+- Defective parts should be treated as scrapped output, not as finished goods.
+- Defective parts must not contribute to finished-goods inventory.
+- Defect handling must not bypass the configured defect rules.
+- Non-defective parts continue through the configured downstream routing.

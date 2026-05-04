@@ -1,0 +1,8 @@
+CFS builder modeling notes:
+
+- Buffers represent finite intermediate storage and waiting positions between process steps.
+- StoreFGI represents finished-goods inventory for demand-fulfillment analysis. It should not be treated as an ordinary process buffer.
+- Demand backlog is allowed conceptually, but demand quantities, variability, and fulfillment policies are defined by the scenario input.
+- Conveyor-like resources should follow their configured semantic type, energy model, and capability profile.
+- Parallel-stage behavior should be handled structurally, not inferred from prose.
+- Do not change the operation order.
