@@ -138,7 +138,7 @@ class ScenarioLoader:
             self._require_section_keys(
                 scenario,
                 section="data_sources",
-                keys=["line_data_path", "press_eventlog_path"],
+                keys=["parameter_workbook_path"],
                 scenario_id=scenario_id,
             )
 
@@ -175,9 +175,12 @@ class ScenarioLoader:
             self._assert_exists(data_sources["eventlog_path"], scenario_id, "data_sources.eventlog_path")
 
         elif input_mode == "parameter":
-            self._assert_exists(data_sources["line_data_path"], scenario_id, "data_sources.line_data_path")
-            self._assert_exists(data_sources["press_eventlog_path"], scenario_id, "data_sources.press_eventlog_path")
-
+            self._assert_exists(
+                data_sources["parameter_workbook_path"],
+                scenario_id,
+                "data_sources.parameter_workbook_path",
+            )
+            
         if kg_cfg.get("enabled", False):
             self._assert_exists(kg_cfg["data_graph_path"], scenario_id, "kg.data_graph_path")
             self._assert_exists(kg_cfg["ontology_path"], scenario_id, "kg.ontology_path")

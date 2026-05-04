@@ -3,13 +3,11 @@
   "input_mode": "parameter",
   "description": "CFS line industrial scenario for thesis evaluation (parameter-input version).",
   "data_sources": {
-    "line_data_path": ".\\data\\CFSLineData.xlsx",
-    "press_eventlog_path": ".\\data\\Press1_event_log.xlsx",
-    "project_description_path": ".\\data\\Project work CFS line.docx"
+    "parameter_workbook_path": ".\\data\\cfs\\cfs_parameters.xlsx"
   },
   "pipeline": {
-    "input_loader": "kg.hybrid_line_loader:load_hybrid_line_inputs",
-    "ir_extractor": "kg.extractors.hybrid_line_ir_extractor:extract_hybrid_line_ir"
+    "input_loader": "kg.parameter_loader:load_parameter_inputs",
+    "ir_extractor": "kg.extractors.parameter_ir_extractor:extract_parameter_ir"
   },
   "blueprints": {
     "active_path": ".\\blueprints\\Blueprint active.py",
