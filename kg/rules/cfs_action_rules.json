@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
   "scenario_id": "cfs_line",
-  "description": "Unified action-policy layer for the CFS line. Actions are compiled through semantic type + capability profile + parameter facts + policy rules.",
+  "description": "Action-policy layer for the CFS line. Actions are compiled through semantic type, capability profile, parameter facts, and policy rules.",
 
   "global_forbidden_actions": [
     {
@@ -49,7 +49,8 @@
           "decrease_down_time",
           "decrease_power_level"
         ],
-        "reason": "OP70 is one logical process step implemented by three parallel presses; admissible improvements must be compiled at stage level."
+        "source_of_truth": "cfs_parameters.xlsx::parallel_groups",
+        "reason": "PG70 is one logical process step implemented by three parallel presses; admissible improvements must be compiled at stage level."
       }
     }
   },
@@ -61,8 +62,8 @@
         "process_time_distribution_parameters",
         "process_time"
       ],
-      "source_of_truth": "Press1_event_log.xlsx",
-      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+      "source_of_truth": "cfs_parameters.xlsx::resources",
+      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "OP70_2": {
       "locked_parameters": [
@@ -70,8 +71,8 @@
         "process_time_distribution_parameters",
         "process_time"
       ],
-      "source_of_truth": "Press1_event_log.xlsx",
-      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+      "source_of_truth": "cfs_parameters.xlsx::resources",
+      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "OP70_3": {
       "locked_parameters": [
@@ -79,8 +80,8 @@
         "process_time_distribution_parameters",
         "process_time"
       ],
-      "source_of_truth": "Press1_event_log.xlsx",
-      "reason": "Press process-time behavior must be derived from the press event log and applied consistently across all presses."
+      "source_of_truth": "cfs_parameters.xlsx::resources",
+      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "PG70": {
       "locked_parameters": [
@@ -88,28 +89,28 @@
         "process_time_distribution_parameters",
         "process_time"
       ],
-      "source_of_truth": "Press1_event_log.xlsx",
-      "reason": "Stage-level OP70 process-time changes are locked because the distribution and parameters must come from the event log."
+      "source_of_truth": "cfs_parameters.xlsx::resources",
+      "reason": "Stage-level OP70 process-time behavior is represented in the canonical parameter workbook and must remain consistent across all presses."
     },
     "C1": {
       "locked_parameters": [
         "length"
       ],
-      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     },
     "OP20": {
       "locked_parameters": [
         "length"
       ],
-      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     },
     "OP120": {
       "locked_parameters": [
         "length"
       ],
-      "source_of_truth": "CFSLineData.xlsx::CFSConveyorBuffer",
+      "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     }
   },
@@ -125,10 +126,10 @@
         "ParallelStage"
       ],
       "supported_profiles": [
-        "StandardOperationProfile",
+        "OperationProfile",
         "AssemblyProfile",
-        "WasherConveyorProfile",
-        "CuringConveyorProfile",
+        "ConveyorizedWasherProfile",
+        "ConveyorizedCuringProfile",
         "ParallelStageProfile"
       ],
       "max_relative_increase": 0.05,
@@ -155,7 +156,7 @@
         "ParallelStage"
       ],
       "supported_profiles": [
-        "StandardOperationProfile",
+        "OperationProfile",
         "AssemblyProfile",
         "ParallelStageProfile"
       ],
@@ -181,8 +182,8 @@
       ],
       "supported_profiles": [
         "PassiveTransportProfile",
-        "WasherConveyorProfile",
-        "CuringConveyorProfile"
+        "ConveyorizedWasherProfile",
+        "ConveyorizedCuringProfile"
       ],
       "max_relative_increase": 0.10,
       "parameter_mapping": [
@@ -207,7 +208,7 @@
         "ParallelStage"
       ],
       "supported_profiles": [
-        "StandardOperationProfile",
+        "OperationProfile",
         "AssemblyProfile",
         "ParallelStageProfile"
       ],
@@ -235,10 +236,10 @@
         "ParallelStage"
       ],
       "supported_profiles": [
-        "StandardOperationProfile",
+        "OperationProfile",
         "AssemblyProfile",
-        "WasherConveyorProfile",
-        "CuringConveyorProfile",
+        "ConveyorizedWasherProfile",
+        "ConveyorizedCuringProfile",
         "ParallelStageProfile"
       ],
       "max_relative_decrease": 0.20,
@@ -260,7 +261,8 @@
       "scope": "buffer_or_storage_object",
       "allowed_target_types": [
         "Buffer",
-        "Store"
+        "Store",
+        "FinishedGoodsInventory"
       ],
       "supported_profiles": [
         "FiniteBufferProfile",
@@ -348,10 +350,10 @@
         "ParallelStage"
       ],
       "supported_profiles": [
-        "StandardOperationProfile",
+        "OperationProfile",
         "AssemblyProfile",
-        "WasherConveyorProfile",
-        "CuringConveyorProfile",
+        "ConveyorizedWasherProfile",
+        "ConveyorizedCuringProfile",
         "ParallelStageProfile"
       ],
       "max_relative_decrease": 0.10,
@@ -383,7 +385,7 @@
         "Conveyor"
       ],
       "supported_profiles": [
-        "WasherConveyorProfile"
+        "ConveyorizedWasherProfile"
       ],
       "decision_variables": [
         "buffer_capacity",

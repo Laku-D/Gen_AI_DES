@@ -128,7 +128,12 @@ def _collect_parallel_groups(g: Graph) -> Dict[str, List[str]]:
         if "ParallelGroup" not in set(_node_types(g, node)):
             continue
 
-        members = [_node_name(g, m) for m in _get_objects(g, node, "hasMember") if isinstance(m, URIRef)]
+        members = [
+            _node_name(g, m)
+            for m in _get_objects(g, node, "hasMember")
+            if isinstance(m, URIRef)
+        ]
+
         if members:
             out[_node_name(g, node)] = sorted(set(members))
 
@@ -137,19 +142,23 @@ def _collect_parallel_groups(g: Graph) -> Dict[str, List[str]]:
 
 def _collect_profiles(g: Graph) -> Dict[str, str]:
     out: Dict[str, str] = {}
+
     for node in _all_scn_nodes(g):
         profile = _get_first_object(g, node, "hasCapabilityProfile")
         if profile is not None:
             out[_node_name(g, node)] = _local_name(profile)
+
     return out
 
 
 def _collect_energy_models(g: Graph) -> Dict[str, str]:
     out: Dict[str, str] = {}
+
     for node in _all_scn_nodes(g):
         model = _get_first_object(g, node, "hasEnergyModel")
         if model is not None:
             out[_node_name(g, node)] = _local_name(model)
+
     return out
 
 
@@ -219,7 +228,6 @@ def _collect_timetables(g: Graph) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     timetable_users: Dict[str, List[str]] = defaultdict(list)
 
-    # reverse index: node -> timetable
     for node in _all_scn_nodes(g):
         tt = _get_first_object(g, node, "hasTimetable")
         if tt is not None:
@@ -296,7 +304,12 @@ def _collect_flow_hints(g: Graph) -> List[str]:
     lines: List[str] = []
 
     for node in _all_scn_nodes(g):
-        outgoing = [_node_name(g, o) for o in _get_objects(g, node, "feedsInto") if isinstance(o, URIRef)]
+        outgoing = [
+            _node_name(g, o)
+            for o in _get_objects(g, node, "feedsInto")
+            if isinstance(o, URIRef)
+        ]
+
         if outgoing:
             lines.append(f"{_node_name(g, node)} => {', '.join(sorted(outgoing))}")
 
@@ -304,14 +317,15 @@ def _collect_flow_hints(g: Graph) -> List[str]:
 
 
 def _collect_multi_input_hints(g: Graph) -> List[str]:
-    """
-    Detect nodes that consume from multiple upstreams.
-    This is especially useful for assembly / join semantics.
-    """
     lines: List[str] = []
 
     for node in _all_scn_nodes(g):
-        inputs = [_node_name(g, o) for o in _get_objects(g, node, "consumesFrom") if isinstance(o, URIRef)]
+        inputs = [
+            _node_name(g, o)
+            for o in _get_objects(g, node, "consumesFrom")
+            if isinstance(o, URIRef)
+        ]
+
         uniq = sorted(set(inputs))
         if len(uniq) >= 2:
             lines.append(f"{_node_name(g, node)} <= {', '.join(uniq)}")
@@ -322,11 +336,21 @@ def _collect_multi_input_hints(g: Graph) -> List[str]:
 def _collect_special_profile_contracts(profiles: Dict[str, str]) -> List[str]:
     lines: List[str] = []
 
-    passive_conveyors = sorted([k for k, v in profiles.items() if v == "PassiveTransportProfile"])
-    washer_conveyors = sorted([k for k, v in profiles.items() if v == "WasherConveyorProfile"])
-    curing_conveyors = sorted([k for k, v in profiles.items() if v == "CuringConveyorProfile"])
-    fgi_nodes = sorted([k for k, v in profiles.items() if v == "FGIStoreProfile"])
-    demand_nodes = sorted([k for k, v in profiles.items() if v == "DemandFulfillmentProfile"])
+    passive_conveyors = sorted(
+        [k for k, v in profiles.items() if v == "PassiveTransportProfile"]
+    )
+    washer_conveyors = sorted(
+        [k for k, v in profiles.items() if v == "ConveyorizedWasherProfile"]
+    )
+    curing_conveyors = sorted(
+        [k for k, v in profiles.items() if v == "ConveyorizedCuringProfile"]
+    )
+    fgi_nodes = sorted(
+        [k for k, v in profiles.items() if v == "FGIStoreProfile"]
+    )
+    demand_nodes = sorted(
+        [k for k, v in profiles.items() if v == "DemandFulfillmentProfile"]
+    )
 
     if passive_conveyors:
         lines.append(
@@ -439,6 +463,7 @@ def compile_builder_grounding_summary(
     if demand_rows:
         for row in demand_rows:
             parts = [f"demand node {row['demand_node']}"]
+
             if row["policy"]:
                 parts.append(f"policy={row['policy']}")
             if row["fgi"]:
@@ -454,9 +479,6 @@ def compile_builder_grounding_summary(
 
             lines.append("- Demand semantics: " + ", ".join(parts) + ".")
 
-        lines.append(
-            "- Demand semantics: demand node Demand1, policy=DemandPolicy1, fgi=StoreFGI, frequency=weekly, variation=0.95-1.05, backlogAllowed=true, mustEventuallyFulfill=true."
-        )
         lines.append(
             "- If demand semantics exist, implement explicit finished-goods inventory, explicit demand-arrival logic, explicit backlog state, and fulfillment from FGI."
         )
@@ -494,7 +516,6 @@ def compile_builder_grounding_summary(
             "- Do not place print() statements inside high-frequency or potentially unbounded loops such as demand, backlog-fulfillment, inventory-checking, or per-part processing loops."
         )
 
-
     # -------------------------------------------------------------
     # Profiles / energy models
     # -------------------------------------------------------------
@@ -505,6 +526,7 @@ def compile_builder_grounding_summary(
     energy_models = _collect_energy_models(g)
     if energy_models:
         by_model: Dict[str, List[str]] = defaultdict(list)
+
         for obj_name, model_name in energy_models.items():
             by_model[model_name].append(obj_name)
 
@@ -524,16 +546,19 @@ def compile_builder_grounding_summary(
     locked = _collect_locked_parameter_facts(g)
     if locked:
         lines.append("- Locked parameter facts:")
+
         for row in locked[:max_locked_parameter_lines]:
             fact_text = f"{row['owner']}.{row['parameter']}={row['value']}"
+
             if row["unit"]:
                 fact_text += f" {row['unit']}"
             if row["source"]:
                 fact_text += f" [source={row['source']}]"
+
             lines.append(f"  - {fact_text}")
 
         lines.append(
-            "- Locked parameter facts must not be arbitrarily rewritten unless the business logic explicitly allows overriding the source-of-truth constraint."
+            "- Locked parameter facts must not be arbitrarily rewritten unless the scenario explicitly allows overriding the source-of-truth constraint."
         )
 
     # -------------------------------------------------------------

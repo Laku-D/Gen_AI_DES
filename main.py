@@ -2,7 +2,9 @@ import os
 import re
 import time
 import sys
+import json
 from pathlib import Path
+
 from matplotlib import pyplot as plt
 from openai import OpenAI
 
@@ -22,7 +24,12 @@ from kg.pipeline_loader import (
 )
 from kg.builders.rdf_graph_builder import RDFGraphBuilder
 
-from helpers.other_helpers import save_model, remove_code_wrappers, retrieve_KPIs, visualize_results
+from helpers.other_helpers import (
+    save_model,
+    remove_code_wrappers,
+    retrieve_KPIs,
+    visualize_results,
+)
 
 
 # --- Auto-save matplotlib figures to runs\<exp>\fig via env vars ---
@@ -38,19 +45,23 @@ def _patch_matplotlib_show_for_autosave():
     def patched_show(*args, **kwargs):
         fig_dir = os.getenv("GENAI_DES_FIG_DIR", "")
         ts = os.getenv("GENAI_DES_RUN_TS", time.strftime("%Y%m%d_%H%M%S"))
+
         if fig_dir:
             Path(fig_dir).mkdir(parents=True, exist_ok=True)
+
             for num in plt.get_fignums():
                 fig = plt.figure(num)
 
                 title = ""
                 if getattr(fig, "_suptitle", None) is not None and fig._suptitle is not None:
                     title = fig._suptitle.get_text() or ""
+
                 if not title and fig.axes:
                     title = fig.axes[0].get_title() or ""
 
                 name = _safe_name(title) if title else f"fig_{num}"
                 out = Path(fig_dir) / f"{name}_{ts}.png"
+
                 try:
                     fig.savefig(out, dpi=200, bbox_inches="tight")
                 except Exception:
@@ -80,26 +91,30 @@ if _log_path:
             self.streams = streams
 
         def write(self, data):
-            for s in self.streams:
-                s.write(data)
-                s.flush()
+            for stream in self.streams:
+                stream.write(data)
+                stream.flush()
 
         def flush(self):
-            for s in self.streams:
-                s.flush()
+            for stream in self.streams:
+                stream.flush()
 
         def isatty(self):
-            return any(getattr(s, "isatty", lambda: False)() for s in self.streams)
+            return any(getattr(stream, "isatty", lambda: False)() for stream in self.streams)
 
     sys.stdout = _Tee(_stdout, _log_f)
     sys.stderr = _Tee(_stderr, _log_f)
+
+
+def pretty_json(payload) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
 
 
 def normalize_optimizer_output(suggestions):
     """
     Convert optimizer output into structured proposal records.
 
-    Preferred shape:
+    Preferred KG-enhanced shape:
     {
         "selected_actions": [
             {
@@ -123,6 +138,7 @@ def normalize_optimizer_output(suggestions):
 
     if isinstance(suggestions, dict):
         selected_actions = suggestions.get("selected_actions", [])
+
         if isinstance(selected_actions, list) and selected_actions:
             for item in selected_actions:
                 if not isinstance(item, dict):
@@ -167,13 +183,15 @@ def normalize_optimizer_output(suggestions):
 
     elif isinstance(suggestions, list):
         raw_steps = suggestions
+
     else:
-        raise ValueError("Unexpected format from optimizer")
+        raise ValueError("Unexpected format from optimizer.")
 
     # Legacy / fallback normalization
     for item in raw_steps:
         if isinstance(item, str):
             text = item.strip()
+
         elif isinstance(item, dict):
             text = (
                 item.get("instruction")
@@ -181,6 +199,7 @@ def normalize_optimizer_output(suggestions):
                 or item.get("code_change")
                 or ""
             ).strip()
+
         else:
             text = str(item).strip()
 
@@ -211,20 +230,22 @@ client = OpenAI()
 def main():
     # ---- Scenario selection ----
     scenario_id = os.getenv("GENAI_DES_SCENARIO", "sample")
+
     scenario_loader = ScenarioLoader(r".\config\scenarios")
     scenario = scenario_loader.load(scenario_id)
 
     input_mode = scenario["input_mode"]
     blueprint_active_path = scenario["blueprints"]["active_path"]
     blueprint_utilization_path = scenario["blueprints"]["utilization_path"]
+
     final_path = os.getenv(
         "GENAI_DES_RUN_DIR",
-        scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline")
+        scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline"),
     )
 
     kg_cfg = scenario.get("kg", {})
 
-     # ---- Build graph for this run from scenario-configured IR pipeline ----
+    # ---- Build graph for this run from scenario-configured IR pipeline ----
     graph_path_for_this_run = ""
 
     if kg_cfg.get("enabled", False) or kg_cfg.get("builder_grounding_enabled", False):
@@ -245,8 +266,8 @@ def main():
         print(f"Scenario graph triples: {len(graph)}")
         print(f"Scenario graph path: {graph_path_for_this_run}")
 
-    # ---- Compile KG-derived action space (grounding for optimizer) ----
-    action_space_payload = {"summary": {}, "actions": []}
+    # ---- Compile KG-derived action space for optimizer ----
+    action_space_payload = None
 
     if kg_cfg.get("enabled", False):
         if not graph_path_for_this_run:
@@ -264,7 +285,9 @@ def main():
             rules_path=kg_cfg["rules_path"],
             output_path=action_space_output_path,
         )
+
         action_space_path = action_compiler.save_json()
+
         action_space_payload = {
             "summary": action_compiler.summarize(),
             "actions": action_compiler.compile_as_dicts(),
@@ -272,10 +295,10 @@ def main():
 
         print(f"KG-derived action space saved to: {action_space_path}")
         print("Action space summary:")
-        print(action_space_payload["summary"])
+        print(pretty_json(action_space_payload["summary"]))
+
     else:
         print("KG action space is disabled for this scenario.")
-
 
     # ---- Load scenario inputs ----
     loaded = load_scenario_inputs_via_config(scenario)
@@ -295,6 +318,7 @@ def main():
 
     print(f"Using scenario: {scenario_id}")
     print(f"Input mode: {mode_name}")
+
     for key, value in source_summary.items():
         if key not in {"input_mode", "mode_name"}:
             print(f"{key}: {value}")
@@ -312,14 +336,17 @@ def main():
     if manual_bottleneck == "1":
         with open(blueprint_utilization_path, "r", encoding="utf-8") as f:
             blueprint_code = f.read()
+
     elif manual_bottleneck == "2":
         with open(blueprint_active_path, "r", encoding="utf-8") as f:
             blueprint_code = f.read()
+
     else:
         raise IndexError("Please enter 1 or 2.")
 
-    # ---- Build baseline model ----
+    # ---- Compile builder grounding summary ----
     builder_grounding_summary = ""
+
     if kg_cfg.get("builder_grounding_enabled", False):
         if not graph_path_for_this_run:
             raise ValueError(
@@ -330,62 +357,69 @@ def main():
             data_graph_path=graph_path_for_this_run
         )
 
+    # ---- Scenario-specific manual builder notes ----
     builder_notes = scenario.get("builder_notes", [])
 
-    business_logic_chunks = []
+    if isinstance(builder_notes, str):
+        builder_notes = [builder_notes]
 
-    if cpd_info and str(cpd_info).strip():
-        business_logic_chunks.append(str(cpd_info).strip())
+    manual_note = ""
 
     if builder_notes:
-        business_logic_chunks.append(
-            "Scenario-specific business notes:\n- " + "\n- ".join(builder_notes)
-        )
+        manual_note = "Scenario-specific builder notes:\n- " + "\n- ".join(builder_notes)
 
-    business_logic_info = "\n\n".join(business_logic_chunks)
-
+    # ---- Build baseline model ----
     builder = ModelBuilder(client)
+
     model_code = builder.build(
         blueprint_code=blueprint_code,
         stations_table_md=stations_md,
         sequence_text=sequence_text,
         buffers=buffers_info_specific,
         defects=defect_info,
-        manual_note="",
+        manual_note=manual_note,
         builder_grounding_summary=builder_grounding_summary,
-        business_logic_info=business_logic_info,
     )
 
     clean_initial_model = remove_code_wrappers(model_code)
+
     save_model(clean_initial_model, final_path, "initial_model.py")
     init_model_path = os.path.join(final_path, "initial_model.py")
 
     # ---- Manual adaptation of initial model (Nils flow preserved) ----
-    manual = input("Do you want to manually edit the initial model before proceeding? (y/n): ").strip().lower()
+    manual = input(
+        "Do you want to manually edit the initial model before proceeding? (y/n): "
+    ).strip().lower()
+
     if manual == "y":
         print(f" Please open and edit:\n  {init_model_path}\n When you're done, save it and press Enter.")
         input()
+
         with open(init_model_path, "r", encoding="utf-8") as f:
             clean_initial_model = f.read()
+
         print("Loaded your manually adapted model.")
 
     # ---- Baseline simulation / KPI retrieval ----
     kpis_original = retrieve_KPIs(clean_initial_model, "Original model")
+
     results = []
     results.append(kpis_original)
+
     print(kpis_original)
 
-    # ---- Optimizer (action-space constrained grounding retained) ----
+    # ---- Optimizer ----
     optimizer = Modeloptimizer(client)
+
     suggestions = optimizer.optimize(
         model_code=clean_initial_model,
-        action_space=action_space_payload
+        action_space=action_space_payload,
     )
 
-    print(suggestions)
+    print("Optimizer selected proposals:")
+    print(pretty_json(suggestions))
 
     proposal_records = normalize_optimizer_output(suggestions)
-
     # ---- Human manual input (Nils flow preserved) ----
     human_input = input(
         "Do you want to manually add one change to the model? "
@@ -394,6 +428,7 @@ def main():
 
     if human_input:
         print("Added human input.")
+
         proposal_records.append(
             {
                 "source": "human_manual_input",
@@ -415,25 +450,31 @@ def main():
         raise ValueError("No proposal records available after optimizer selection.")
 
     # ---- Reconstruct Nils-style step_list for CPD ----
-    step_list = [record["instruction"] for record in proposal_records if record.get("instruction")]
+    step_list = [
+        record["instruction"]
+        for record in proposal_records
+        if record.get("instruction")
+    ]
 
-    # ---- CPD position reverted to Nils flow ----
+    # ---- CPD check (Nils flow preserved) ----
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
-    # ---- Adapt all proposals directly (all gates removed) ----
+    # ---- Adapt all proposals ----
     for idx, record in enumerate(proposal_records, start=1):
         step = record["instruction"]
 
         adaptor = Modeladaptor(client)
+
         adapted_model = adaptor.adapter(
             original_code=clean_initial_model,
             instruction=step,
             proposal_record=record,
             final_path=final_path,
             multi_agent_setting=False,
-            index_model=idx
+            index_model=idx,
         )
+
         results.append(adapted_model)
 
     print(results)

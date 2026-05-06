@@ -22,32 +22,29 @@ class Modeloptimizer:
     ) -> Dict[str, Any]:
         print("\nOptimizer activated:")
         print("\nLooking for bottlenecks:")
+
         bottlenecks = self._extract_bottlenecks(model_code)
         print(f"\nBottlenecks: {bottlenecks}")
 
-        # 新模式：从 KG-derived action space 中选动作
         if action_space is not None:
             print("\nSelecting actions from KG-derived action space:")
-            suggestions = self._select_actions_from_action_space(
-                model_code=model_code,
+            return self._select_actions_from_action_space(
                 bottlenecks=bottlenecks,
                 action_space=action_space,
                 model=model,
                 top_k=top_k,
             )
-            return suggestions
 
-        # 旧模式回退：仍允许自由生成，保证兼容旧 main.py
         print("\nLooking for solutions:")
-        suggestions = self._suggest_improvements_legacy(
+        return self._suggest_improvements_legacy(
             model_code=model_code,
             results_bottleneck="\n".join(bottlenecks),
             model=model,
         )
-        return suggestions
 
     # ------------------------------------------------------------------
-    # Legacy mode
+    # Legacy mode: Nils-style free instruction generation.
+    # Kept only for backward compatibility when no action_space exists.
     # ------------------------------------------------------------------
     def _suggest_improvements_legacy(
         self,
@@ -58,7 +55,7 @@ class Modeloptimizer:
     ) -> Dict[str, Any]:
         prompt = (
             "Please name 3 specific implementable instructions to improve the system. "
-            "These should be short and concise statements, e.g. Increase the buffer size of X to 40. "
+            "These should be short and concise statements. "
             "They should be easily implementable with the existing model. "
             f"Here is my Python code:\n\n```python\n{model_code}\n```\n\n"
             f"Here are the results of the bottleneck analysis:\n\n{results_bottleneck}\n"
@@ -71,16 +68,13 @@ class Modeloptimizer:
             messages=[{"role": "user", "content": prompt}],
         )
 
-        operator_output = self._extract_message_text(resp)
-        instructions_json = json.loads(operator_output)
-        return instructions_json
+        return json.loads(self._extract_message_text(resp))
 
     # ------------------------------------------------------------------
-    # New mode: select from action space
+    # KG-enhanced mode: select only from compiled action candidates.
     # ------------------------------------------------------------------
     def _select_actions_from_action_space(
         self,
-        model_code: str,
         bottlenecks: List[str],
         action_space: Dict[str, Any],
         model: str,
@@ -88,14 +82,10 @@ class Modeloptimizer:
     ) -> Dict[str, Any]:
         candidates = self._normalize_action_space(action_space)
         parsed_bottlenecks = self._parse_bottleneck_lines(bottlenecks)
-
-        # 1) 先做 deterministic 预筛选，缩小给 LLM 的候选集
         prefiltered = self._prefilter_candidates(candidates, parsed_bottlenecks)
 
-        # 2) 再交给 LLM 在合法候选集内做选择
         try:
             selected = self._llm_select_candidates(
-                model_code=model_code,
                 bottlenecks=bottlenecks,
                 candidates=prefiltered,
                 model=model,
@@ -103,13 +93,12 @@ class Modeloptimizer:
             )
             if selected.get("selected_actions"):
                 return selected
+
         except Exception as exc:
             print(f"Optimizer LLM selection failed, using deterministic fallback. Reason: {exc}")
 
-        # 3) LLM 失败就回退到 deterministic fallback
         return self._fallback_select_candidates(
             candidates=prefiltered,
-            parsed_bottlenecks=parsed_bottlenecks,
             top_k=top_k,
         )
 
@@ -122,12 +111,19 @@ class Modeloptimizer:
             raise ValueError("action_space['actions'] must be a list.")
 
         normalized: List[Dict[str, Any]] = []
-        for item in actions:
-            if not isinstance(item, dict):
+
+        for action in actions:
+            if not isinstance(action, dict):
                 continue
-            if "action_id" not in item or "target" not in item or "action_type" not in item:
+
+            action_id = action.get("action_id")
+            action_type = action.get("action_type")
+            target = action.get("target")
+
+            if not action_id or not action_type or not target:
                 continue
-            normalized.append(item)
+
+            normalized.append(action)
 
         if not normalized:
             raise ValueError("No valid actions found in action_space.")
@@ -135,12 +131,6 @@ class Modeloptimizer:
         return normalized
 
     def _parse_bottleneck_lines(self, bottlenecks: List[str]) -> List[Tuple[str, int]]:
-        """
-        Parse lines such as:
-        - 'OP70_1: 20 times'
-        - 'OP20: 3 times'
-        Return ranked tuples: [(target, score), ...]
-        """
         parsed: List[Tuple[str, int]] = []
 
         for line in bottlenecks:
@@ -148,17 +138,16 @@ class Modeloptimizer:
             if not text:
                 continue
 
-            m = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(\d+)\s+times?$", text)
-            if m:
-                parsed.append((m.group(1), int(m.group(2))))
+            match = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(\d+)\s+times?$", text)
+            if match:
+                parsed.append((match.group(1), int(match.group(2))))
                 continue
 
-            # 兜底：只抓对象名
-            m2 = re.search(r"\b([A-Za-z]+[A-Za-z0-9_]+)\b", text)
-            if m2:
-                parsed.append((m2.group(1), 1))
+            fallback_match = re.search(r"\b([A-Za-z][A-Za-z0-9_]*)\b", text)
+            if fallback_match:
+                parsed.append((fallback_match.group(1), 1))
 
-        parsed.sort(key=lambda x: x[1], reverse=True)
+        parsed.sort(key=lambda item: item[1], reverse=True)
         return parsed
 
     def _prefilter_candidates(
@@ -167,110 +156,92 @@ class Modeloptimizer:
         parsed_bottlenecks: List[Tuple[str, int]],
     ) -> List[Dict[str, Any]]:
         if not parsed_bottlenecks:
-            return candidates[:20]
+            return self._dedupe_by_action_id(candidates[:20])
 
-        bottleneck_targets = [name for name, _ in parsed_bottlenecks]
-        bottleneck_set = set(bottleneck_targets)
+        bottleneck_targets = {target for target, _ in parsed_bottlenecks}
+        bottleneck_rank = {
+            target: score
+            for target, score in parsed_bottlenecks
+        }
 
         scored: List[Tuple[int, Dict[str, Any]]] = []
 
         for action in candidates:
             score = 0
-            target = action.get("target", "")
+
+            target = str(action.get("target", ""))
             expanded_targets = set(action.get("expanded_targets", []) or [])
-            action_type = action.get("action_type", "")
-            parameter = action.get("parameter", "")
 
-            if target in bottleneck_set:
-                score += 100
+            if target in bottleneck_targets:
+                score += 1000 + bottleneck_rank.get(target, 0)
 
-            intersection = expanded_targets.intersection(bottleneck_set)
-            if intersection:
-                score += 90 + 5 * len(intersection)
+            overlap = expanded_targets.intersection(bottleneck_targets)
+            if overlap:
+                score += 900 + sum(bottleneck_rank.get(item, 0) for item in overlap)
 
-            if action_type in {
-                "increase_availability",
-                "decrease_processing_time",
-                "decrease_down_time",
-                "increase_transport_speed",
-                "add_parallel_operation",
-            }:
-                score += 20
-
-            if action_type == "decrease_power_level":
-                score += 10
-
-            if action_type == "increase_buffer_capacity":
-                score += 5
-
-            if parameter in {"availability", "process_time", "mttr", "speed", "number_of_parallel_units"}:
-                score += 5
+            # Optional compiler-provided priority. This keeps scoring generic:
+            # the optimizer does not know action semantics; it only consumes metadata.
+            priority = action.get("priority_score")
+            if isinstance(priority, (int, float)):
+                score += int(priority)
 
             scored.append((score, action))
 
-        scored.sort(key=lambda x: x[0], reverse=True)
+        scored.sort(key=lambda item: item[0], reverse=True)
 
-        # 控制给 LLM 的候选规模，避免 prompt 过长
-        top_actions = [item[1] for item in scored[:18]]
+        top_actions = [item[1] for item in scored[:20]]
+        return self._dedupe_by_action_id(top_actions)
 
-        # 至少保证去重后保留多样性
+    def _dedupe_by_action_id(self, actions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         deduped: List[Dict[str, Any]] = []
-        seen_ids = set()
-        for action in top_actions:
+        seen = set()
+
+        for action in actions:
             action_id = action.get("action_id")
-            if action_id in seen_ids:
+            if not action_id:
                 continue
-            seen_ids.add(action_id)
+
+            if action_id in seen:
+                continue
+
+            seen.add(action_id)
             deduped.append(action)
 
         return deduped
 
     def _llm_select_candidates(
         self,
-        model_code: str,
         bottlenecks: List[str],
         candidates: List[Dict[str, Any]],
         model: str,
         top_k: int,
     ) -> Dict[str, Any]:
-        compact_candidates = []
-        for c in candidates:
-            compact_candidates.append(
-                {
-                    "action_id": c["action_id"],
-                    "action_type": c["action_type"],
-                    "target": c["target"],
-                    "parameter": c["parameter"],
-                    "target_type": c.get("target_type", ""),
-                    "expanded_targets": c.get("expanded_targets", []),
-                    "value_domain": c.get("value_domain", {}),
-                    "hard_constraints": c.get("hard_constraints", []),
-                    "repair_hints": c.get("repair_hints", []),
-                }
-            )
+        compact_candidates = [
+            self._compact_candidate(candidate)
+            for candidate in candidates
+        ]
 
         prompt = (
-            "You are selecting optimization actions for a manufacturing simulation.\n"
-            "You must ONLY choose from the provided candidate actions.\n"
-            "Do not invent new targets, parameters, or action types.\n"
-            "Prefer actions that directly address the reported bottlenecks.\n"
-            "Respect stage-level semantics and source-of-truth locks.\n\n"
-            f"Top bottleneck summary:\n{chr(10).join(bottlenecks)}\n\n"
+            "You are selecting improvement actions for a manufacturing simulation.\n"
+            "Choose only from the provided candidate actions.\n"
+            "Do not invent new actions, targets, parameters, values, or constraints.\n"
+            "Use the bottleneck summary to prioritize candidates.\n"
+            "All action meanings, value limits, and constraints are already contained in the candidate action records.\n\n"
+            f"Bottleneck summary:\n{chr(10).join(bottlenecks)}\n\n"
             f"Candidate actions:\n{json.dumps(compact_candidates, ensure_ascii=False, indent=2)}\n\n"
             f"Select up to {top_k} actions.\n"
-            "Return JSON with this structure:\n"
+            "Return only valid JSON with this structure:\n"
             "{\n"
             '  "selected_actions": [\n'
             "    {\n"
             '      "action_id": "...",\n'
+            '      "chosen_value": null,\n'
             '      "justification": "...",\n'
-            '      "chosen_value": <optional>,\n'
             '      "generated_instruction": "..."\n'
             "    }\n"
             "  ],\n"
-            '  "instructions": ["...", "..."]\n'
+            '  "instructions": ["..."]\n'
             "}\n"
-            "If chosen_value is omitted, generated_instruction must still be specific and implementable."
         )
 
         resp = self.client.chat.completions.create(
@@ -279,15 +250,17 @@ class Modeloptimizer:
             messages=[{"role": "user", "content": prompt}],
         )
 
-        raw_text = self._extract_message_text(resp)
-        data = json.loads(raw_text)
-
+        data = json.loads(self._extract_message_text(resp))
         selected_actions = data.get("selected_actions", [])
-        if not isinstance(selected_actions, list):
-            raise ValueError("selected_actions is not a list.")
 
-        # 对齐回原始 candidates，并做最小校验
-        candidate_map = {c["action_id"]: c for c in candidates}
+        if not isinstance(selected_actions, list):
+            raise ValueError("selected_actions must be a list.")
+
+        candidate_map = {
+            str(candidate["action_id"]): candidate
+            for candidate in candidates
+        }
+
         final_selected: List[Dict[str, Any]] = []
         final_instructions: List[str] = []
 
@@ -299,17 +272,21 @@ class Modeloptimizer:
             if not action_id or action_id not in candidate_map:
                 continue
 
-            base = candidate_map[action_id]
+            base_action = candidate_map[action_id]
             chosen_value = item.get("chosen_value", None)
-            justification = str(item.get("justification", "")).strip()
+
+            if chosen_value is None:
+                chosen_value = self._default_value_from_domain(
+                    base_action.get("value_domain", {})
+                )
+
             generated_instruction = str(item.get("generated_instruction", "")).strip()
-
             if not generated_instruction:
-                generated_instruction = self._render_instruction(base, chosen_value)
+                generated_instruction = self._generic_instruction(base_action, chosen_value)
 
-            merged = dict(base)
+            merged = dict(base_action)
             merged["chosen_value"] = chosen_value
-            merged["justification"] = justification
+            merged["justification"] = str(item.get("justification", "")).strip()
             merged["generated_instruction"] = generated_instruction
 
             final_selected.append(merged)
@@ -323,22 +300,50 @@ class Modeloptimizer:
             "instructions": final_instructions,
         }
 
+    def _compact_candidate(self, action: Dict[str, Any]) -> Dict[str, Any]:
+        compact = {
+            "action_id": action.get("action_id"),
+            "action_type": action.get("action_type"),
+            "target": action.get("target"),
+            "target_type": action.get("target_type"),
+            "parameter": action.get("parameter"),
+            "value_domain": action.get("value_domain", {}),
+            "expanded_targets": action.get("expanded_targets", []),
+            "hard_constraints": action.get("hard_constraints", []),
+            "repair_hints": action.get("repair_hints", []),
+        }
+
+        optional_keys = [
+            "description",
+            "objective_hints",
+            "priority_score",
+            "compiler_support",
+        ]
+
+        for key in optional_keys:
+            if key in action:
+                compact[key] = action[key]
+
+        return compact
+
     def _fallback_select_candidates(
         self,
         candidates: List[Dict[str, Any]],
-        parsed_bottlenecks: List[Tuple[str, int]],
         top_k: int,
     ) -> Dict[str, Any]:
         selected: List[Dict[str, Any]] = []
         instructions: List[str] = []
 
         for action in candidates[:top_k]:
-            chosen_value = self._default_value_from_domain(action.get("value_domain", {}))
-            generated_instruction = self._render_instruction(action, chosen_value)
+            chosen_value = self._default_value_from_domain(
+                action.get("value_domain", {})
+            )
+
+            generated_instruction = self._generic_instruction(action, chosen_value)
 
             merged = dict(action)
             merged["chosen_value"] = chosen_value
-            merged["justification"] = "Selected by deterministic fallback based on bottleneck-aware candidate prefiltering."
+            merged["justification"] = "Selected by deterministic fallback from the KG-derived action space."
             merged["generated_instruction"] = generated_instruction
 
             selected.append(merged)
@@ -349,13 +354,12 @@ class Modeloptimizer:
             "instructions": instructions,
         }
 
-    # ------------------------------------------------------------------
-    # Rendering helpers
-    # ------------------------------------------------------------------
     def _default_value_from_domain(self, value_domain: Dict[str, Any]) -> Any:
-        suggested = value_domain.get("suggested_values", [])
+        if not isinstance(value_domain, dict):
+            return None
+
+        suggested = value_domain.get("suggested_values")
         if isinstance(suggested, list) and suggested:
-            # 取中间值，避免总是用最大边界
             return suggested[len(suggested) // 2]
 
         if value_domain.get("type") == "integer_range":
@@ -364,114 +368,80 @@ class Modeloptimizer:
             if isinstance(vmin, int) and isinstance(vmax, int):
                 return (vmin + vmax) // 2
 
+        if value_domain.get("type") == "float_range":
+            vmin = value_domain.get("min")
+            vmax = value_domain.get("max")
+            if isinstance(vmin, (int, float)) and isinstance(vmax, (int, float)):
+                return (float(vmin) + float(vmax)) / 2.0
+
         return None
 
-    def _render_instruction(self, action: Dict[str, Any], chosen_value: Any = None) -> str:
+    def _generic_instruction(self, action: Dict[str, Any], chosen_value: Any = None) -> str:
+        action_id = action.get("action_id", "")
         action_type = action.get("action_type", "")
         target = action.get("target", "")
         parameter = action.get("parameter", "")
-        domain = action.get("value_domain", {})
 
         if chosen_value is None:
-            chosen_value = self._default_value_from_domain(domain)
-
-        if action_type == "increase_availability":
-            pct = self._format_percent(chosen_value)
-            return f"Increase the availability of {target} by {pct}."
-
-        if action_type == "decrease_processing_time":
-            pct = self._format_percent(chosen_value)
-            return f"Decrease the process time of {target} by {pct}."
-
-        if action_type == "increase_transport_speed":
-            pct = self._format_percent(chosen_value)
-            return f"Increase the transport speed of {target} by {pct}."
-
-        if action_type == "decrease_setup_time":
-            pct = self._format_percent(chosen_value)
-            return f"Decrease the setup time of {target} by {pct}."
-
-        if action_type == "decrease_down_time":
-            pct = self._format_percent(chosen_value)
-            return f"Decrease the down time of {target} by {pct}."
-
-        if action_type == "decrease_power_level":
-            pct = self._format_percent(chosen_value)
-            return f"Decrease {parameter} of {target} by {pct}."
-
-        if action_type == "increase_buffer_capacity":
-            if chosen_value is not None:
-                return f"Increase the capacity of {target} to {chosen_value}."
-            return f"Increase the capacity of {target}."
-
-        if action_type == "add_parallel_operation":
-            if chosen_value is not None:
-                return f"Increase the number of parallel units of {target} to {chosen_value}."
-            return f"Add one parallel operation to {target}."
-
-        if action_type == "washer_sub_batch_release":
             return (
-                f"Apply a washer sub-batch release policy at {target} by tuning "
-                f"buffer capacity, reorder point, and sub-batch size."
+                f"Apply action '{action_id}' of type '{action_type}' "
+                f"to target '{target}' for parameter '{parameter}'."
             )
 
-        return f"Apply action {action_type} on {target} for parameter {parameter}."
+        return (
+            f"Apply action '{action_id}' of type '{action_type}' "
+            f"to target '{target}' for parameter '{parameter}' "
+            f"with chosen_value={chosen_value}."
+        )
 
-    def _format_percent(self, value: Any) -> str:
-        try:
-            if value is None:
-                return "the allowed percentage"
-            number = float(value) * 100.0
-            return f"{number:.1f}%"
-        except Exception:
-            return "the allowed percentage"
-
-    # ------------------------------------------------------------------
-    # Shared utilities
-    # ------------------------------------------------------------------
     def _extract_message_text(self, resp: Any) -> str:
-        msg = resp.choices[0].message
-        raw_content = msg.content
+        message = resp.choices[0].message
+        raw_content = message.content
 
         if isinstance(raw_content, str):
             text = raw_content.strip()
+
         elif isinstance(raw_content, list):
             parts = []
+
             for item in raw_content:
                 if isinstance(item, dict):
                     piece = item.get("text") or item.get("content") or ""
                 else:
                     piece = getattr(item, "text", None) or getattr(item, "content", None) or ""
+
                 if piece:
                     parts.append(piece)
+
             text = "".join(parts).strip()
+
         else:
             raise ValueError(
-                f"Optimizer returned empty content. "
-                f"finish_reason={resp.choices[0].finish_reason}, "
-                f"message={msg}"
+                "Optimizer returned unsupported message content. "
+                f"finish_reason={resp.choices[0].finish_reason}, message={message}"
             )
 
         if not text:
             raise ValueError(
-                f"Optimizer returned blank content. "
-                f"finish_reason={resp.choices[0].finish_reason}, "
-                f"message={msg}"
+                "Optimizer returned blank content. "
+                f"finish_reason={resp.choices[0].finish_reason}, message={message}"
             )
 
         return text
 
     def _extract_bottlenecks(self, model_code: str) -> List[str]:
-        output_bottleneck = run_python_code(model_code)
-        all_output = output_bottleneck.splitlines()
-        start_collecting = False
-        filtered_output = []
+        output = run_python_code(model_code)
+        lines = output.splitlines()
 
-        for line in all_output:
+        bottlenecks: List[str] = []
+        start_collecting = False
+
+        for line in lines:
             if start_collecting:
-                filtered_output.append(line)
+                bottlenecks.append(line)
+
             if "=== Bottleneck Frequency over runs ===" in line:
                 start_collecting = True
                 continue
 
-        return filtered_output
+        return bottlenecks

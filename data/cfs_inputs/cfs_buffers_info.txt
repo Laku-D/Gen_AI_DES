@@ -5,4 +5,3 @@ CFS builder modeling notes:
 - Demand backlog is allowed conceptually, but demand quantities, variability, and fulfillment policies are defined by the scenario input.
 - Conveyor-like resources should follow their configured semantic type, energy model, and capability profile.
 - Parallel-stage behavior should be handled structurally, not inferred from prose.
-- Do not change the operation order.

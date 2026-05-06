@@ -1,39 +1,6 @@
-CFS CPD and improvement-scope rules:
+CFS CPD and improvement-scope notes:
 
-Line-structure constraints:
-- The operation order must not be changed.
-- All normal, non-defective parts must follow the configured routing.
-- Parallel stages must be treated at stage level when the improvement is process-step-level.
-- OP70 is a parallel press stage. Process-step-level improvements to OP70 must apply consistently to all OP70 members.
-- Overtime strategies are not allowed.
-- Shutdown strategies are not allowed.
-
-Demand and fulfillment constraints:
-- Demand must be fulfilled from the finished-goods inventory.
-- Backlog may exist, but all demanded parts must eventually be delivered.
-- Proposed changes must not intentionally reduce energy consumption by ignoring demand fulfillment.
-
-Failure and maintenance constraints:
-- Failure modeling should use availability and MTTR semantics.
-- For machine failures, the intended time reference is processing time.
-- Proposals that alter availability, downtime, or MTTR must preserve physically meaningful failure behavior.
-
-Energy-modeling constraints:
-- Energy-saving proposals must not break production flow, demand fulfillment, or required processing behavior.
-- Power-level reduction proposals should target resources with explicit energy parameters.
-- Resources with negligible energy models should not be treated as major energy-saving targets unless their energy model is explicitly changed.
-
-Improvement-scope constraints:
-Allowed static improvement categories:
-- increase availability
-- lower processing time
-- decrease setup time
-- decrease downtime
-- increase buffer capacity
-- add buffer
-- add parallel operation
-- decrease power levels
-
-Dedicated policy-action topic:
-- Sub-batch release logic for OP20 washer is allowed as a dedicated optimization topic.
-- OP20 sub-batch release proposals should reason about B1 capacity, reorder point, batch size, throughput preservation, WIP, and specific energy consumption.
+- Improvement proposals must not bypass configured routing, defect handling, demand fulfillment, or production calendar behavior.
+- Process-step-level changes must respect configured process-step and parallel-stage semantics.
+- Energy-saving proposals must not reduce energy consumption by ignoring required production or demand-fulfillment behavior.
+- Washer sub-batch release is a dedicated policy-action topic for OP20 and should preserve throughput while reducing specific energy consumption.
