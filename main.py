@@ -471,7 +471,7 @@ def main():
             instruction=step,
             proposal_record=record,
             final_path=final_path,
-            multi_agent_setting=False,
+            multi_agent_setting=True,
             index_model=idx,
         )
 
