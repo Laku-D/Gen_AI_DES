@@ -76,6 +76,7 @@ class IRParameterFact:
     source_ref_id: Optional[str] = None
     from_product_variant_id: Optional[str] = None
     to_product_variant_id: Optional[str] = None
+    product_variant_id: Optional[str] = None
     attributes: Dict[str, Any] = field(default_factory=dict)
 
 

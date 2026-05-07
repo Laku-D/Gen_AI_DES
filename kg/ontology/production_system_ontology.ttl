@@ -837,6 +837,13 @@ kg:toProductVariant
     rdfs:label "to product variant" ;
     rdfs:comment "Used for sequence-dependent setup-time facts." .
 
+kg:forDemandProductVariant
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:DemandParameterFact ;
+    rdfs:range kg:ProductVariant ;
+    rdfs:label "for demand product variant" ;
+    rdfs:comment "Links a variant-specific demand parameter fact to the product variant it applies to." .
+
 #################################################################
 # Object properties: Observables
 #################################################################

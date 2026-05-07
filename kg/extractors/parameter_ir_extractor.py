@@ -520,7 +520,8 @@ class ParameterIRExtractor:
                 unit="parts/week",
                 is_locked=self._locked(pid, "average_weekly_demand"),
                 source_ref_id="demand_variants",
-                attributes={"product_variant_id": _text(r.get("product_variant_id")), "source_sheet": "demand_variants"},
+                product_variant_id=_text(r.get("product_variant_id")),
+                attributes={"source_sheet": "demand_variants"},
             )
             for r in self.demand_variants
             if _text(r.get("product_variant_id"))

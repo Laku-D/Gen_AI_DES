@@ -1,329 +1,390 @@
 from __future__ import annotations
 
+import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
-from rdflib import Graph, Literal, Namespace
+from rdflib import Graph, Literal, Namespace, URIRef
 from rdflib.namespace import RDF, RDFS, XSD
 
 from kg.schema.scenario_ir import (
-    IREdge,
+    IRDefectPolicy,
     IRDemandPolicy,
-    IRNode,
-    IRParallelGroup,
+    IREnergyModel,
+    IRFlowEdge,
+    IRFlowNode,
+    IRFulfillmentState,
+    IRInventoryModel,
     IRParameterFact,
+    IRProcessBehaviorModel,
+    IRProcessingTimeModel,
+    IRProcessStage,
+    IRProductVariant,
+    IRProductionCalendarPolicy,
+    IRReliabilityModel,
+    IRResource,
+    IRScheduleEntry,
+    IRSetupTimeModel,
     IRSourceRef,
-    IRTimetable,
-    IRTimetableEntry,
+    IRTransportBehaviorModel,
+    IRVariantFulfillmentState,
     ScenarioIR,
 )
 
 
 KG = Namespace("http://example.org/kg#")
-SCN = Namespace("http://example.org/cfs#")  # 先保持现有 URI 基底不变，后续再统一重命名
+SCN = Namespace("http://example.org/cfs#")
+
+
+FACT_LINKS = {
+    "EnergyParameterFact": KG.hasEnergyParameterFact,
+    "ProcessParameterFact": KG.hasProcessParameterFact,
+    "ReliabilityParameterFact": KG.hasReliabilityParameterFact,
+    "TransportParameterFact": KG.hasTransportParameterFact,
+    "StorageParameterFact": KG.hasStorageParameterFact,
+    "DemandParameterFact": KG.hasDemandParameterFact,
+    "QualityParameterFact": KG.hasQualityParameterFact,
+}
 
 
 class RDFGraphBuilder:
-    """
-    Clean IR -> RDF compiler.
-
-    Responsibilities:
-    - consume canonical ScenarioIR
-    - emit one clean semantic RDF graph
-    - avoid scenario-specific extraction logic
-    - avoid legacy-compatible duplicate triples
-    """
+    """Compile current ScenarioIR into production_system_ontology_v2 RDF."""
 
     def __init__(self, output_path: Optional[str | Path] = None) -> None:
         self.project_root = Path(__file__).resolve().parents[2]
         self.output_path = (
             Path(output_path)
-            if output_path is not None
+            if output_path
             else self.project_root / "kg" / "models" / "scenario_graph.ttl"
         )
-
         self.graph = Graph()
-        self.graph.bind("kg", KG)
-        self.graph.bind("scn", SCN)
+        self._bind()
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
     def build_from_ir(self, ir: ScenarioIR) -> Graph:
-        ir.validate()
-
         self.graph = Graph()
-        self.graph.bind("kg", KG)
-        self.graph.bind("scn", SCN)
+        self._bind()
 
-        # --------------------------------------------------------------
-        # Source refs
-        # --------------------------------------------------------------
-        for source_ref in ir.source_refs:
-            self._emit_source_ref(source_ref)
-
-        # --------------------------------------------------------------
-        # Nodes
-        # --------------------------------------------------------------
-        for node in ir.nodes:
-            self._emit_node(node)
-
-        # --------------------------------------------------------------
-        # Parallel groups
-        # --------------------------------------------------------------
-        for group in ir.parallel_groups:
-            self._emit_parallel_group(group)
-
-        # --------------------------------------------------------------
-        # Timetables
-        # --------------------------------------------------------------
-        for timetable in ir.timetables:
-            self._emit_timetable(timetable)
-
-        # --------------------------------------------------------------
-        # Demand policies
-        # --------------------------------------------------------------
-        for policy in ir.demand_policies:
-            self._emit_demand_policy(policy)
-
-        # --------------------------------------------------------------
-        # Edges
-        # --------------------------------------------------------------
-        for edge in ir.edges:
-            self._emit_edge(ir, edge)
+        for x in ir.source_refs:
+            self._source_ref(x)
+        for x in ir.product_variants:
+            self._product_variant(x)
+        for x in ir.flow_nodes:
+            self._flow_node(x)
+        for x in ir.resources:
+            self._resource(x)
+        for x in ir.flow_edges:
+            self._flow_edge(x)
+        for x in ir.process_stages:
+            self._process_stage(x)
+        for x in ir.fulfillment_states:
+            self._fulfillment_state(x)
+        for x in ir.demand_policies:
+            self._demand_policy(x)
+        for x in ir.defect_policies:
+            self._defect_policy(x)
+        for x in ir.production_calendar_policies:
+            self._calendar_policy(x)
 
         return self.graph
 
     def save(self, output_path: Optional[str | Path] = None) -> Path:
-        target = Path(output_path) if output_path is not None else self.output_path
+        target = Path(output_path) if output_path else self.output_path
         target.parent.mkdir(parents=True, exist_ok=True)
         self.graph.serialize(destination=str(target), format="turtle")
         return target
 
-    # ------------------------------------------------------------------
-    # Emitters
-    # ------------------------------------------------------------------
-    def _emit_source_ref(self, source_ref: IRSourceRef) -> None:
-        uri = SCN[f"SOT_{source_ref.source_id}"]
+    def _source_ref(self, x: IRSourceRef) -> None:
+        u = self._sot(x.source_id)
+        self._type(u, KG.SourceOfTruth)
+        self._lit(u, KG.sourceType, x.source_type)
+        self._lit(u, KG.sourceIdentifier, x.source_identifier)
+        self._lit(u, KG.sourceLocation, x.source_location)
+        if x.note:
+            self._add(u, RDFS.comment, Literal(x.note))
 
-        self._add(uri, RDF.type, KG.SourceOfTruth)
-        self._add(uri, KG.objectName, Literal(f"SOT_{source_ref.source_id}"))
-        self._add(uri, KG.sourceType, Literal(source_ref.source_type))
+    def _product_variant(self, x: IRProductVariant) -> None:
+        u = self._variant(x.product_variant_id)
+        self._type(u, KG.ProductVariant)
+        self._labels(u, x.labels)
 
-        if source_ref.source_path:
-            self._add(uri, KG.sourcePath, Literal(source_ref.source_path))
+    def _flow_node(self, x: IRFlowNode) -> None:
+        u = self._node(x.node_id)
+        self._type(u, KG.FlowNode)
+        self._type(u, KG[x.flow_node_type])
+        self._labels(u, x.labels)
 
-        if source_ref.source_field:
-            self._add(uri, KG.sourceField, Literal(source_ref.source_field))
+        if x.realized_by_resource_id:
+            r = self._resource_uri(x.realized_by_resource_id)
+            self._add(u, KG.isRealizedBy, r)
+            self._add(r, KG.realizesFlowNode, u)
 
-        if source_ref.note:
-            self._add(uri, RDFS.comment, Literal(source_ref.note))
+    def _resource(self, x: IRResource) -> None:
+        u = self._resource_uri(x.resource_id)
+        n = self._node(x.flow_node_id)
 
-    def _emit_node(self, node: IRNode) -> None:
-        uri = SCN[node.node_id]
+        self._type(u, KG.Resource)
+        self._labels(u, x.labels)
+        self._add(u, KG.realizesFlowNode, n)
+        self._add(n, KG.isRealizedBy, u)
 
-        self._add(uri, RDF.type, KG[node.semantic_type])
-        self._add(uri, KG.objectName, Literal(node.node_id))
+        self._energy_model(u, x.energy_model)
 
-        if node.is_machine_like is not None:
-            self._add(
-                uri,
-                KG.isMachineLike,
-                Literal(bool(node.is_machine_like), datatype=XSD.boolean),
-            )
+        if x.process_behavior_model:
+            self._process_behavior_model(u, x.process_behavior_model)
+        if x.transport_behavior_model:
+            self._transport_behavior_model(u, x.transport_behavior_model)
+        if x.reliability_model:
+            self._reliability_model(u, x.reliability_model)
+        if x.inventory_model:
+            self._inventory_model(u, x.inventory_model)
+        if x.production_calendar_policy_id:
+            self._add(u, KG.hasProductionCalendarPolicy, self._policy(x.production_calendar_policy_id))
+        if x.defect_policy_id:
+            self._add(u, KG.hasDefectPolicy, self._policy(x.defect_policy_id))
 
-        if node.capability_profile:
-            self._add(uri, KG.hasCapabilityProfile, KG[node.capability_profile])
+    def _flow_edge(self, x: IRFlowEdge) -> None:
+        if x.relation != "feeds_into":
+            raise ValueError(f"Unsupported flow edge relation: {x.relation!r}")
 
-        if node.energy_model:
-            self._add(uri, KG.hasEnergyModel, KG[node.energy_model])
+        src = self._node(x.src_node_id)
+        dst = self._node(x.dst_node_id)
 
-        for label in node.labels:
-            if label:
-                self._add(uri, RDFS.label, Literal(label))
+        self._add(src, KG.feedsInto, dst)
+        self._add(dst, KG.fedBy, src)
 
-        for key, value in node.attributes.items():
-            if value is None:
-                continue
-            # 不把任意 attributes 全部发射成 RDF property，避免 schema 污染
-            # 这里只把一个通用注释保留给调试用途
-            if key == "description":
-                self._add(uri, RDFS.comment, Literal(str(value)))
+    def _process_stage(self, x: IRProcessStage) -> None:
+        u = self._stage(x.stage_id)
 
-        for fact in node.parameter_facts:
-            self._emit_parameter_fact(node.node_id, fact)
+        self._type(u, KG.ProcessStage)
+        self._labels(u, x.labels)
+        self._add(u, KG.hasStageStructureType, KG[x.stage_structure_type])
+        self._add(u, KG.hasStageProcessType, KG[x.stage_process_type])
 
-    def _emit_parameter_fact(self, owner_node_id: str, fact: IRParameterFact) -> None:
-        fact_uri = SCN[f"{owner_node_id}__{fact.name}"]
+        for rid in x.member_resource_ids:
+            r = self._resource_uri(rid)
+            self._add(u, KG.hasStageMember, r)
+            self._add(r, KG.participatesInStage, u)
 
-        self._add(fact_uri, RDF.type, KG.ParameterFact)
-        self._add(fact_uri, KG.parameterName, Literal(fact.name))
-        self._add(
-            fact_uri,
-            KG.parameterValue,
-            Literal(float(fact.value), datatype=XSD.double),
+        if x.production_calendar_policy_id:
+            self._add(u, KG.hasProductionCalendarPolicy, self._policy(x.production_calendar_policy_id))
+        if x.defect_policy_id:
+            self._add(u, KG.hasDefectPolicy, self._policy(x.defect_policy_id))
+
+    def _energy_model(self, owner: URIRef, x: IREnergyModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.EnergyModel)
+        self._type(u, KG[x.energy_model_type])
+        self._add(owner, KG.hasEnergyModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _process_behavior_model(self, owner: URIRef, x: IRProcessBehaviorModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.ProcessBehaviorModel)
+        self._add(owner, KG.hasProcessBehaviorModel, u)
+
+        self._processing_time_model(u, x.processing_time_model)
+
+        if x.setup_time_model:
+            self._setup_time_model(u, x.setup_time_model)
+
+    def _processing_time_model(self, owner: URIRef, x: IRProcessingTimeModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.ProcessingTimeModel)
+        self._type(u, KG[x.processing_time_model_type])
+        self._add(owner, KG.hasProcessingTimeModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _setup_time_model(self, owner: URIRef, x: IRSetupTimeModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.SetupTimeModel)
+        self._type(u, KG[x.setup_time_model_type])
+        self._add(owner, KG.hasSetupTimeModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _transport_behavior_model(self, owner: URIRef, x: IRTransportBehaviorModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.TransportBehaviorModel)
+        self._type(u, KG[x.transport_behavior_model_type])
+        self._add(owner, KG.hasTransportBehaviorModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _reliability_model(self, owner: URIRef, x: IRReliabilityModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.ReliabilityModel)
+        self._add(owner, KG.hasReliabilityModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _inventory_model(self, owner: URIRef, x: IRInventoryModel) -> None:
+        u = self._model(x.model_id)
+        self._type(u, KG.InventoryModel)
+        self._add(owner, KG.hasInventoryModel, u)
+        self._facts(u, x.parameter_facts)
+
+    def _fulfillment_state(self, x: IRFulfillmentState) -> None:
+        u = self._state(x.state_id)
+        self._type(u, KG.FulfillmentState)
+
+        for y in x.variant_states:
+            self._variant_state(u, y)
+
+    def _variant_state(self, owner: URIRef, x: IRVariantFulfillmentState) -> None:
+        u = self._state(x.state_id)
+        self._type(u, KG.VariantFulfillmentState)
+        self._add(owner, KG.hasVariantFulfillmentState, u)
+        self._add(u, KG.forProductVariant, self._variant(x.product_variant_id))
+
+        for obs in x.tracked_observables:
+            self._add(u, KG.tracksFulfillmentObservable, KG[obs])
+
+    def _demand_policy(self, x: IRDemandPolicy) -> None:
+        d = self._node(x.demand_node_id)
+        p = self._policy(x.policy_id)
+
+        self._type(p, KG.DemandPolicy)
+
+        self._add(d, KG.hasDemandPolicy, p)
+        self._add(d, KG.fulfilledFrom, self._node(x.fulfilled_from_node_id))
+        self._add(d, KG.deliveredTo, self._node(x.delivered_to_node_id))
+        self._add(d, KG.updatesFulfillmentState, self._state(x.fulfillment_state_id))
+
+        for vid in x.applies_to_product_variant_ids:
+            self._add(p, KG.appliesToProductVariant, self._variant(vid))
+
+        self._facts(p, x.parameter_facts)
+
+    def _defect_policy(self, x: IRDefectPolicy) -> None:
+        p = self._policy(x.policy_id)
+
+        self._type(p, KG.DefectPolicy)
+        self._add(p, KG.routesDefectiveOutputTo, self._node(x.routes_defective_output_to_node_id))
+
+        if x.stage_id:
+            self._add(self._stage(x.stage_id), KG.hasDefectPolicy, p)
+        if x.resource_id:
+            self._add(self._resource_uri(x.resource_id), KG.hasDefectPolicy, p)
+
+        self._facts(p, x.parameter_facts)
+
+    def _calendar_policy(self, x: IRProductionCalendarPolicy) -> None:
+        p = self._policy(x.policy_id)
+
+        self._type(p, KG.ProductionCalendarPolicy)
+
+        for i, entry in enumerate(x.schedule_entries, start=1):
+            self._schedule_entry(p, x.policy_id, i, entry)
+
+        for sid in x.applies_to_stage_ids:
+            self._add(self._stage(sid), KG.hasProductionCalendarPolicy, p)
+        for rid in x.applies_to_resource_ids:
+            self._add(self._resource_uri(rid), KG.hasProductionCalendarPolicy, p)
+
+    def _schedule_entry(self, owner: URIRef, policy_id: str, i: int, x: IRScheduleEntry) -> None:
+        u = self._entry(policy_id, i)
+
+        self._type(u, KG.ScheduleEntry)
+        self._lit(u, KG.dayOfWeek, x.day_of_week)
+        self._lit(u, KG.startMinute, x.start_minute, XSD.integer)
+        self._lit(u, KG.endMinute, x.end_minute, XSD.integer)
+        self._lit(u, KG.isOpenWindow, x.is_open_window, XSD.boolean)
+
+        self._add(owner, KG.hasScheduleEntry, u)
+
+    def _facts(self, owner: URIRef, facts: list[IRParameterFact]) -> None:
+        for fact in facts:
+            self._fact(owner, fact)
+
+    def _fact(self, owner: URIRef, x: IRParameterFact) -> None:
+        if x.parameter_fact_class not in FACT_LINKS:
+            raise ValueError(f"Unsupported parameter_fact_class: {x.parameter_fact_class!r}")
+
+        value_count = sum(
+            v is not None
+            for v in (x.numeric_value, x.boolean_value, x.string_value)
         )
+        if value_count != 1:
+            raise ValueError(f"{x.fact_id}: ParameterFact must have exactly one value")
 
-        if fact.unit:
-            self._add(fact_uri, KG.parameterUnit, Literal(fact.unit))
+        u = self._fact_uri(x.fact_id)
 
-        self._add(
-            fact_uri,
-            KG.isLocked,
-            Literal(bool(fact.locked), datatype=XSD.boolean),
-        )
+        self._type(u, KG.ParameterFact)
+        self._type(u, KG[x.parameter_fact_class])
+        self._add(u, KG.hasParameterType, KG[x.parameter_type])
 
-        if fact.source_ref is not None:
-            if fact.source_ref.source_field:
-                self._add(
-                    fact_uri,
-                    KG.sourceField,
-                    Literal(fact.source_ref.source_field),
-                )
-            self._add(
-                fact_uri,
-                KG.hasSourceOfTruth,
-                SCN[f"SOT_{fact.source_ref.source_id}"],
-            )
+        self._add(owner, KG.hasParameterFact, u)
+        self._add(owner, FACT_LINKS[x.parameter_fact_class], u)
 
-        self._add(SCN[owner_node_id], KG.hasParameterFact, fact_uri)
+        self._lit(u, KG.isLocked, x.is_locked, XSD.boolean)
 
-    def _emit_parallel_group(self, group: IRParallelGroup) -> None:
-        group_uri = SCN[group.group_id]
-
-        # group node 本身通常也已在 IR.nodes 中，但重复发射 rdf:type 无副作用
-        self._add(group_uri, RDF.type, KG.ParallelGroup)
-        self._add(group_uri, KG.objectName, Literal(group.group_id))
-
-        if group.capability_profile:
-            self._add(group_uri, KG.hasCapabilityProfile, KG[group.capability_profile])
-
-        for member in group.members:
-            self._add(group_uri, KG.hasMember, SCN[member])
-
-    def _emit_timetable(self, timetable: IRTimetable) -> None:
-        tt_uri = SCN[timetable.timetable_id]
-
-        self._add(tt_uri, RDF.type, KG.Timetable)
-        self._add(tt_uri, KG.objectName, Literal(timetable.timetable_id))
-
-        if timetable.calendar_name:
-            self._add(tt_uri, KG.calendarName, Literal(timetable.calendar_name))
-
-        for entry in timetable.entries:
-            self._emit_timetable_entry(timetable.timetable_id, entry)
-
-        for node_id in timetable.applies_to:
-            self._add(SCN[node_id], KG.hasTimetable, tt_uri)
-
-    def _emit_timetable_entry(self, timetable_id: str, entry: IRTimetableEntry) -> None:
-        entry_name = f"{timetable_id}__{entry.day_of_week}_{entry.start_minute}_{entry.end_minute}"
-        entry_uri = SCN[entry_name]
-
-        self._add(entry_uri, RDF.type, KG.ScheduleEntry)
-        self._add(entry_uri, KG.objectName, Literal(entry_name))
-        self._add(entry_uri, KG.dayOfWeek, Literal(entry.day_of_week))
-        self._add(
-            entry_uri,
-            KG.startMinute,
-            Literal(int(entry.start_minute), datatype=XSD.integer),
-        )
-        self._add(
-            entry_uri,
-            KG.endMinute,
-            Literal(int(entry.end_minute), datatype=XSD.integer),
-        )
-        self._add(
-            entry_uri,
-            KG.isOpenWindow,
-            Literal(bool(entry.is_open_window), datatype=XSD.boolean),
-        )
-
-        self._add(SCN[timetable_id], KG.hasScheduleEntry, entry_uri)
-
-    def _emit_demand_policy(self, policy: IRDemandPolicy) -> None:
-        policy_uri = SCN[policy.policy_id]
-        demand_uri = SCN[policy.demand_node_id]
-        fgi_uri = SCN[policy.fulfilled_from_node_id]
-
-        self._add(policy_uri, RDF.type, KG.DemandPolicy)
-        if policy.frequency.lower() == "weekly":
-            self._add(policy_uri, RDF.type, KG.WeeklyDemandPolicy)
-
-        self._add(policy_uri, KG.objectName, Literal(policy.policy_id))
-        self._add(policy_uri, KG.demandFrequency, Literal(policy.frequency))
-        self._add(
-            policy_uri,
-            KG.demandVariationMinFactor,
-            Literal(float(policy.variation_min_factor), datatype=XSD.double),
-        )
-        self._add(
-            policy_uri,
-            KG.demandVariationMaxFactor,
-            Literal(float(policy.variation_max_factor), datatype=XSD.double),
-        )
-        self._add(
-            policy_uri,
-            KG.backlogAllowed,
-            Literal(bool(policy.backlog_allowed), datatype=XSD.boolean),
-        )
-        self._add(
-            policy_uri,
-            KG.mustEventuallyFulfill,
-            Literal(bool(policy.must_eventually_fulfill), datatype=XSD.boolean),
-        )
-
-        self._add(demand_uri, KG.hasDemandPolicy, policy_uri)
-        self._add(demand_uri, KG.fulfillsDemandFrom, fgi_uri)
-
-    def _emit_edge(self, ir: ScenarioIR, edge: IREdge) -> None:
-        src = SCN[edge.src]
-        dst = SCN[edge.dst]
-
-        if edge.relation == "feeds_into":
-            self._add(src, KG.feedsInto, dst)
-
-            # optional semantic convenience edges
-            if self._node_is_machine_like(ir, edge.src):
-                self._add(src, KG.producesTo, dst)
-            if self._node_is_machine_like(ir, edge.dst):
-                self._add(dst, KG.consumesFrom, src)
-
-        elif edge.relation == "side_input":
-            self._add(dst, KG.consumesFrom, src)
-
-        elif edge.relation == "fulfilled_from":
-            self._add(src, KG.fulfillsDemandFrom, dst)
-
-        elif edge.relation == "applies_timetable_to":
-            self._add(src, KG.hasTimetable, dst)
-
-        elif edge.relation == "member_of_parallel_group":
-            self._add(SCN[edge.dst], KG.hasMember, SCN[edge.src])
-
-        elif edge.relation == "controls_demand_for":
-            self._add(src, KG.controlsDemandFor, dst)
-
-        elif edge.relation == "custom":
-            kind = edge.attributes.get("kind", "")
-            if kind == "defect_scrap":
-                self._add(src, KG.scrapsTo, dst)
-            else:
+        if x.numeric_value is not None:
+            self._lit(u, KG.hasNumericValue, Decimal(str(x.numeric_value)), XSD.decimal)
+        if x.boolean_value is not None:
+            self._lit(u, KG.hasBooleanValue, x.boolean_value, XSD.boolean)
+        if x.string_value is not None:
+            self._lit(u, KG.hasStringValue, x.string_value)
+        if x.unit:
+            self._lit(u, KG.hasParameterUnit, x.unit)
+        if x.source_ref_id:
+            self._add(u, KG.hasSourceOfTruth, self._sot(x.source_ref_id))
+        if x.from_product_variant_id:
+            self._add(u, KG.fromProductVariant, self._variant(x.from_product_variant_id))
+        if x.to_product_variant_id:
+            self._add(u, KG.toProductVariant, self._variant(x.to_product_variant_id))
+        if x.product_variant_id:
+            if x.parameter_fact_class != "DemandParameterFact":
                 raise ValueError(
-                    f"Unsupported custom edge kind '{kind}' for edge {edge.src} -> {edge.dst}"
+                    f"{x.fact_id}: product_variant_id is only valid for DemandParameterFact"
                 )
+            self._add(u, KG.forDemandProductVariant, self._variant(x.product_variant_id))
 
-        else:
-            raise ValueError(
-                f"Unsupported IR edge relation '{edge.relation}' for edge {edge.src} -> {edge.dst}"
-            )
+    def _node(self, x: str) -> URIRef:
+        return SCN[self._safe(x)]
 
-    # ------------------------------------------------------------------
-    # Utility
-    # ------------------------------------------------------------------
-    def _node_is_machine_like(self, ir: ScenarioIR, node_id: str) -> bool:
-        node = ir.get_node(node_id)
-        return bool(node and node.is_machine_like)
+    def _resource_uri(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Resource_{x}")]
 
-    def _add(self, s, p, o) -> None:
+    def _stage(self, x: str) -> URIRef:
+        return SCN[self._safe(x)]
+
+    def _model(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Model_{x}")]
+
+    def _policy(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Policy_{x}")]
+
+    def _fact_uri(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Fact_{x}")]
+
+    def _variant(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Variant_{x}")]
+
+    def _state(self, x: str) -> URIRef:
+        return SCN[self._safe(f"State_{x}")]
+
+    def _sot(self, x: str) -> URIRef:
+        return SCN[self._safe(f"SOT_{x}")]
+
+    def _entry(self, policy_id: str, i: int) -> URIRef:
+        return SCN[self._safe(f"ScheduleEntry_{policy_id}_{i}")]
+
+    def _bind(self) -> None:
+        self.graph.bind("kg", KG)
+        self.graph.bind("scn", SCN)
+
+    def _type(self, s: URIRef, cls: URIRef) -> None:
+        self._add(s, RDF.type, cls)
+
+    def _lit(self, s: URIRef, p: URIRef, value, datatype=None) -> None:
+        if value is None or value == "":
+            return
+        self._add(s, p, Literal(value, datatype=datatype) if datatype else Literal(value))
+
+    def _labels(self, s: URIRef, labels: list[str]) -> None:
+        for label in labels:
+            self._lit(s, RDFS.label, label)
+
+    def _add(self, s: URIRef, p: URIRef, o) -> None:
         self.graph.add((s, p, o))
+
+    def _safe(self, x: str) -> str:
+        return re.sub(r"[^A-Za-z0-9_\-]", "_", str(x).strip())
