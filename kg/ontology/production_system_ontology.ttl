@@ -1,345 +1,1035 @@
-@prefix kg:  <http://example.org/kg#> .
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix kg:   <http://example.org/kg#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
 
-kg: a owl:Ontology ;
+#################################################################
+# Ontology
+#################################################################
+
+kg:ProductionSystemOntology
+    rdf:type owl:Ontology ;
     rdfs:label "Production System Ontology" ;
-    rdfs:comment "Clean ontology aligned to the current pure ScenarioIR -> RDF compiler and Builder grounding summary." .
+    rdfs:comment "A generic ontology for production-system topology, resources, process stages, behavior models, parameter facts, policies, observables, and product variants. This ontology intentionally avoids scenario-specific objects and platform-specific details." .
 
 #################################################################
-# Core classes：
-#ScenarioObject
-#├── FlowObject
-#│   ├── ExecutableObject
-#│   │   └── MachineLikeObject
-#│   └── PassiveFlowObject
-#└── SupportingObject
+# Top-level classes
 #################################################################
 
-kg:ScenarioObject a owl:Class ;
-    rdfs:label "Scenario Object" ;
-    rdfs:comment "场景中的总根对象类。凡是需要进入该生产系统知识图谱进行表达、约束或推理的对象，原则上都属于此类。"@zh .
+kg:ProductionSystemEntity
+    rdf:type owl:Class ;
+    rdfs:label "Production System Entity" .
 
-kg:FlowObject a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Flow Object" ;
-    rdfs:comment "参与物料流、工艺流或物流连接关系的对象。它们通常构成生产系统主流程中的节点与连接载体。"@zh .
+kg:StructuralEntity
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Structural Entity" .
 
-kg:ExecutableObject a owl:Class ;
-    rdfs:subClassOf kg:FlowObject ;
-    rdfs:label "Executable Object" ;
-    rdfs:comment "在仿真时间中会发生执行行为的流对象，并且可能受生产日历、班表或时间窗口约束。"@zh .
+kg:Resource
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasEnergyModel ;
+            owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:EnergyModel
+        ] ;
+    rdfs:label "Resource" ;
+    rdfs:comment "A resource entity that realizes a FlowNode and carries behavior, energy, reliability, inventory, or policy models. Every Resource must have exactly one EnergyModel. If no energy parameters are provided, NegligibleEnergyModel is used." .
 
-kg:MachineLikeObject a owl:Class ;
-    rdfs:subClassOf kg:ExecutableObject ;
-    rdfs:label "Machine-like Object" ;
-    rdfs:comment "具有工位型机器语义的可执行对象。它们通常表现为主动加工或装配站，并可能参与机器级 KPI、利用率、停机时间或能耗统计。"@zh .
+kg:ProcessEntity
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Process Entity" .
 
-kg:PassiveFlowObject a owl:Class ;
-    rdfs:subClassOf kg:FlowObject ;
-    rdfs:label "Passive Flow Object" ;
-    rdfs:comment "参与生产流动但自身不执行主动加工行为的对象。它们通常承担缓存、存储、承接或被动传递等作用。"@zh .
+kg:ParameterizedEntity
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Parameterized Entity" ;
+    rdfs:comment "An entity that may own ParameterFact instances. Model and Policy are subclasses of ParameterizedEntity." .
 
-kg:SupportingObject a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Supporting Object" ;
-    rdfs:comment "不直接作为主物料流对象存在，但用于支撑场景控制、语义说明、策略建模或分析约束的对象。"@zh .
+kg:Model
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterizedEntity ;
+    rdfs:label "Model" .
 
-#################################################################
-# Domain classes used by the current builder
-#################################################################
+kg:Policy
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterizedEntity ;
+    rdfs:label "Policy" .
 
-kg:Operation a owl:Class ;
-    rdfs:subClassOf kg:MachineLikeObject ;
-    rdfs:label "Operation" .
+kg:ParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Parameter Fact" ;
+    rdfs:comment "A concrete parameter value with unit, source, and lock status. ParameterFact belongs to a Model or Policy, not directly to Resource." .
 
-kg:Assembly a owl:Class ;
-    rdfs:subClassOf kg:MachineLikeObject ;
-    rdfs:label "Assembly" .
+kg:Parameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Parameter Type" ;
+    rdfs:comment "Controlled vocabulary class for parameter types. Concrete parameter types such as WorkingPower and StorageCapacity are represented as individuals of Parameter subclasses." .
 
-kg:Conveyor a owl:Class ;
-    rdfs:subClassOf kg:ExecutableObject ;
-    rdfs:label "Conveyor" .
+kg:Observable
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Observable" .
 
-kg:Buffer a owl:Class ;
-    rdfs:subClassOf kg:PassiveFlowObject ;
-    rdfs:label "Buffer" .
+kg:ProductEntity
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Product Entity" .
 
-kg:Store a owl:Class ;
-    rdfs:subClassOf kg:PassiveFlowObject ;
-    rdfs:label "Store" .
-
-kg:FinishedGoodsInventory a owl:Class ;
-    rdfs:subClassOf kg:Store ;
-    rdfs:label "Finished Goods Inventory" .
-
-kg:Source a owl:Class ;
-    rdfs:subClassOf kg:FlowObject ;
-    rdfs:label "Source" .
-
-kg:Sink a owl:Class ;
-    rdfs:subClassOf kg:FlowObject ;
-    rdfs:label "Sink" .
-
-kg:DemandNode a owl:Class ;
-    rdfs:subClassOf kg:SupportingObject ;
-    rdfs:label "Demand Node" .
-
-kg:ParallelGroup a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Parallel Group" .
-
-kg:Timetable a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Timetable" .
-
-kg:ScheduleEntry a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Schedule Entry" .
-
-kg:DemandPolicy a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Demand Policy" .
-
-kg:WeeklyDemandPolicy a owl:Class ;
-    rdfs:subClassOf kg:DemandPolicy ;
-    rdfs:label "Weekly Demand Policy" .
-
-kg:ParameterFact a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Parameter Fact" .
-
-kg:SourceOfTruth a owl:Class ;
-    rdfs:subClassOf kg:ScenarioObject ;
-    rdfs:label "Source Of Truth" .
+kg:SourceOfTruth
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Source of Truth" ;
+    rdfs:comment "A generic provenance source. Concrete source files are scenario instance data, not ontology classes." .
 
 #################################################################
-# Capability profile vocabulary
+# FlowNode hierarchy
 #################################################################
 
-kg:CapabilityProfile a owl:Class ;
-    rdfs:label "Capability Profile" .
+kg:FlowNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:StructuralEntity ;
+    rdfs:label "Flow Node" ;
+    rdfs:comment "A node in the material-flow topology." .
 
-kg:StandardOperationProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Standard Operation Profile" .
+kg:EntryNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:FlowNode ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:isRealizedBy ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:Resource
+        ] ;
+    rdfs:label "Entry Node" ;
+    rdfs:comment "A topology boundary where material enters the system." .
 
-kg:AssemblyProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Assembly Profile" .
+kg:ExitNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:FlowNode ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:isRealizedBy ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:Resource
+        ] ;
+    rdfs:label "Exit Node" ;
+    rdfs:comment "A topology boundary where material exits the system." .
 
-kg:FiniteBufferProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Finite Buffer Profile" .
+kg:ActivityNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:FlowNode ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:isRealizedBy ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:Resource
+        ] ;
+    rdfs:label "Activity Node" ;
+    rdfs:comment "A flow node where an activity such as processing, transport, assembly, disassembly, or similar transformation occurs." .
 
-kg:PassiveTransportProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Passive Transport Profile" .
+kg:InventoryNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:FlowNode ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:isRealizedBy ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:Resource
+        ] ;
+    rdfs:label "Inventory Node" ;
+    rdfs:comment "A flow node representing buffer, storage, or finished goods inventory." .
 
-kg:WasherConveyorProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Washer Conveyor Profile" .
-
-kg:CuringConveyorProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Curing Conveyor Profile" .
-
-kg:ParallelStageProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Parallel Stage Profile" .
-
-kg:FGIStoreProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "FGI Store Profile" .
-
-kg:DemandFulfillmentProfile a owl:NamedIndividual, kg:CapabilityProfile ;
-    rdfs:label "Demand Fulfillment Profile" .
+kg:DemandNode
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:FlowNode ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasDemandPolicy ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:DemandPolicy
+        ] ;
+    rdfs:label "Demand Node" ;
+    rdfs:comment "A logical node for demand generation and fulfillment. It does not require Resource realization." .
 
 #################################################################
-# Energy model vocabulary
+# ProcessStage
 #################################################################
 
-kg:EnergyModel a owl:Class ;
+kg:ProcessStage
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProcessEntity ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasStageStructureType ;
+            owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:StageStructureType
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasStageProcessType ;
+            owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:StageProcessType
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasStageMember ;
+            owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:Resource
+        ] ;
+    rdfs:label "Process Stage" ;
+    rdfs:comment "A process-step entity grouping one or more Resources. Stage structure type and process type are orthogonal dimensions." .
+
+kg:StageStructureType
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Stage Structure Type" .
+
+kg:AtomicStage
+    rdf:type owl:NamedIndividual , kg:StageStructureType ;
+    rdfs:label "Atomic Stage" ;
+    rdfs:comment "A stage realized by a single Resource." .
+
+kg:ParallelStage
+    rdf:type owl:NamedIndividual , kg:StageStructureType ;
+    rdfs:label "Parallel Stage" ;
+    rdfs:comment "A stage realized by multiple parallel Resources." .
+
+kg:StageProcessType
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Stage Process Type" .
+
+kg:OperationProcess
+    rdf:type owl:NamedIndividual , kg:StageProcessType ;
+    rdfs:label "Operation Process" .
+
+kg:AssemblyProcess
+    rdf:type owl:NamedIndividual , kg:StageProcessType ;
+    rdfs:label "Assembly Process" .
+
+kg:DisassemblyProcess
+    rdf:type owl:NamedIndividual , kg:StageProcessType ;
+    rdfs:label "Disassembly Process" .
+
+kg:TransportProcess
+    rdf:type owl:NamedIndividual , kg:StageProcessType ;
+    rdfs:label "Transport Process" .
+
+#################################################################
+# Models
+#################################################################
+
+kg:EnergyModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
     rdfs:label "Energy Model" .
 
-kg:OperationBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
-    rdfs:label "OperationB Energy Model" .
+kg:StateBasedEnergyModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyModel ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:WorkingEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:WaitingEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:TotalEnergyConsumption
+        ] ;
+    rdfs:label "State-Based Energy Model" .
 
-kg:AssemblyBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
-    rdfs:label "AssemblyB Energy Model" .
+kg:TransitionAugmentedStateBasedEnergyModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyModel ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:WorkingEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:WaitingEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:TransitionEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:TotalEnergyConsumption
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesOperationalStateObservable ;
+            owl:hasValue kg:IdlingTime
+        ] ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesOperationalStateObservable ;
+            owl:hasValue kg:IdleTimePercentage
+        ] ;
+    rdfs:label "Transition-Augmented State-Based Energy Model" .
 
-kg:ExtendedConveyorBEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
-    rdfs:label "Extended ConveyorB Energy Model" .
+kg:ConstantPowerEnergyModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyModel ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:providesEnergyObservable ;
+            owl:hasValue kg:TotalEnergyConsumption
+        ] ;
+    rdfs:label "Constant Power Energy Model" ;
+    rdfs:comment "A single-power energy model. The model uses WorkingPower as the uniform power parameter." .
 
-kg:ConveyorAEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
-    rdfs:label "ConveyorA Energy Model" .
+kg:NegligibleEnergyModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyModel ;
+    rdfs:label "Negligible Energy Model" ;
+    rdfs:comment "An explicit model declaring that energy consumption is negligible or outside the accounting scope. It provides no required observable by default." .
 
-kg:NegligibleEnergyModel a owl:NamedIndividual, kg:EnergyModel ;
-    rdfs:label "Negligible Energy Model" .
+kg:ProcessBehaviorModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
+    rdfs:label "Process Behavior Model" ;
+    rdfs:comment "A model describing process, operation, assembly, or disassembly behavior. It is not specialized by operation/assembly/disassembly; that semantics belongs to ProcessStage." .
+
+kg:ProcessingTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
+    rdfs:label "Processing Time Model" .
+
+kg:ConstantProcessingTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProcessingTimeModel ;
+    rdfs:label "Constant Processing Time Model" .
+
+kg:DistributionProcessingTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProcessingTimeModel ;
+    rdfs:label "Distribution Processing Time Model" .
+
+kg:SetupTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
+    rdfs:label "Setup Time Model" ;
+    rdfs:comment "Optional. If no setup-time data exists, no SetupTimeModel is generated." .
+
+kg:ConstantSetupTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:SetupTimeModel ;
+    rdfs:label "Constant Setup Time Model" .
+
+kg:SequenceDependentSetupTimeModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:SetupTimeModel ;
+    rdfs:label "Sequence-Dependent Setup Time Model" .
+
+kg:TransportBehaviorModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
+    rdfs:label "Transport Behavior Model" .
+
+kg:SpeedLengthTransportModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:TransportBehaviorModel ;
+    rdfs:label "Speed-Length Transport Model" ;
+    rdfs:comment "Transport time is derived from transport length and transport speed. TransportTime is not an input ParameterFact." .
+
+kg:ReliabilityModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ;
+    rdfs:label "Reliability Model" ;
+    rdfs:comment "A resource reliability model using Availability and MeanTimeToRepair parameter facts. It is not subdivided in the core ontology." .
+
+kg:InventoryModel
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Model ,
+        [
+            rdf:type owl:Restriction ;
+            owl:onProperty kg:hasStorageParameterFact ;
+            owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass kg:StorageParameterFact
+        ] ;
+    rdfs:label "Inventory Model" ;
+    rdfs:comment "An inventory or storage capacity model. Buffer and FGI are not distinguished by InventoryModel subclasses; FGI is identified by DemandNode fulfilledFrom relation." .
 
 #################################################################
-# Object properties
+# Policies
 #################################################################
 
-kg:hasCapabilityProfile a owl:ObjectProperty ;
-    rdfs:domain kg:ScenarioObject ;
-    rdfs:range kg:CapabilityProfile ;
-    rdfs:label "has capability profile" .
+kg:DemandPolicy
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Policy ;
+    rdfs:label "Demand Policy" .
 
-kg:hasEnergyModel a owl:ObjectProperty ;
-    rdfs:domain kg:ScenarioObject ;
+kg:DefectPolicy
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Policy ;
+    rdfs:label "Defect Policy" ;
+    rdfs:comment "A policy for routing defective output. It is normally attached to ProcessStage, with optional Resource-level override." .
+
+kg:ProductionCalendarPolicy
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Policy ;
+    rdfs:label "Production Calendar Policy" ;
+    rdfs:comment "A production-time-window policy normally attached to ProcessStage, with optional Resource-level override." .
+
+kg:ScheduleEntry
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Schedule Entry" .
+
+#################################################################
+# Fulfillment
+#################################################################
+
+kg:FulfillmentState
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Fulfillment State" ;
+    rdfs:comment "Dynamic state for demand fulfillment. Backlog is computed from demand arrivals and FGI state, not from throughput." .
+
+kg:VariantFulfillmentState
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductionSystemEntity ;
+    rdfs:label "Variant Fulfillment State" ;
+    rdfs:comment "Variant-level fulfillment state used for FGI, backlog, delivered quantity, total demand, and lost sales tracking." .
+
+#################################################################
+# Product
+#################################################################
+
+kg:ProductVariant
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ProductEntity ;
+    rdfs:label "Product Variant" ;
+    rdfs:comment "A product variant tracked by demand, FGI, backlog, and delivered quantity. Product width and length are not modeled in the current core ontology." .
+
+#################################################################
+# ParameterFact hierarchy
+#################################################################
+
+kg:EnergyParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Energy Parameter Fact" .
+
+kg:ProcessParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Process Parameter Fact" .
+
+kg:ReliabilityParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Reliability Parameter Fact" .
+
+kg:TransportParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Transport Parameter Fact" .
+
+kg:StorageParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Storage Parameter Fact" .
+
+kg:DemandParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Demand Parameter Fact" .
+
+kg:QualityParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:ParameterFact ;
+    rdfs:label "Quality Parameter Fact" .
+
+#################################################################
+# Parameter type hierarchy
+#################################################################
+
+kg:EnergyParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Energy Parameter" .
+
+kg:PowerParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyParameter ;
+    rdfs:label "Power Parameter" .
+
+kg:EventEnergyParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyParameter ;
+    rdfs:label "Event Energy Parameter" .
+
+kg:WorkingPower
+    rdf:type owl:NamedIndividual , kg:PowerParameter ;
+    rdfs:label "Working Power" .
+
+kg:WaitingPower
+    rdf:type owl:NamedIndividual , kg:PowerParameter ;
+    rdfs:label "Waiting Power" .
+
+kg:TransitionEnergyPerEvent
+    rdf:type owl:NamedIndividual , kg:EventEnergyParameter ;
+    rdfs:label "Transition Energy Per Event" .
+
+kg:ProcessParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Process Parameter" .
+
+kg:ProcessingTime
+    rdf:type owl:NamedIndividual , kg:ProcessParameter ;
+    rdfs:label "Processing Time" .
+
+kg:SetupTime
+    rdf:type owl:NamedIndividual , kg:ProcessParameter ;
+    rdfs:label "Setup Time" .
+
+kg:ReliabilityParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Reliability Parameter" .
+
+kg:Availability
+    rdf:type owl:NamedIndividual , kg:ReliabilityParameter ;
+    rdfs:label "Availability" .
+
+kg:MeanTimeToRepair
+    rdf:type owl:NamedIndividual , kg:ReliabilityParameter ;
+    rdfs:label "Mean Time To Repair" .
+
+kg:TransportParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Transport Parameter" .
+
+kg:TransportSpeed
+    rdf:type owl:NamedIndividual , kg:TransportParameter ;
+    rdfs:label "Transport Speed" .
+
+kg:TransportLength
+    rdf:type owl:NamedIndividual , kg:TransportParameter ;
+    rdfs:label "Transport Length" .
+
+kg:StorageParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Storage Parameter" .
+
+kg:StorageCapacity
+    rdf:type owl:NamedIndividual , kg:StorageParameter ;
+    rdfs:label "Storage Capacity" .
+
+kg:DemandParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Demand Parameter" .
+
+kg:AverageDemandQuantity
+    rdf:type owl:NamedIndividual , kg:DemandParameter ;
+    rdfs:label "Average Demand Quantity" .
+
+kg:DemandVariationMinFactor
+    rdf:type owl:NamedIndividual , kg:DemandParameter ;
+    rdfs:label "Demand Variation Minimum Factor" .
+
+kg:DemandVariationMaxFactor
+    rdf:type owl:NamedIndividual , kg:DemandParameter ;
+    rdfs:label "Demand Variation Maximum Factor" .
+
+kg:BacklogAllowed
+    rdf:type owl:NamedIndividual , kg:DemandParameter ;
+    rdfs:label "Backlog Allowed" .
+
+kg:MustEventuallyFulfill
+    rdf:type owl:NamedIndividual , kg:DemandParameter ;
+    rdfs:label "Must Eventually Fulfill" .
+
+kg:QualityParameter
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Parameter ;
+    rdfs:label "Quality Parameter" .
+
+kg:DefectRate
+    rdf:type owl:NamedIndividual , kg:QualityParameter ;
+    rdfs:label "Defect Rate" .
+
+#################################################################
+# Observable hierarchy and observable individuals
+#################################################################
+
+kg:EnergyObservable
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Observable ;
+    rdfs:label "Energy Observable" .
+
+kg:WorkingEnergyConsumption
+    rdf:type owl:NamedIndividual , kg:EnergyObservable ;
+    rdfs:label "Working Energy Consumption" .
+
+kg:WaitingEnergyConsumption
+    rdf:type owl:NamedIndividual , kg:EnergyObservable ;
+    rdfs:label "Waiting Energy Consumption" .
+
+kg:TransitionEnergyConsumption
+    rdf:type owl:NamedIndividual , kg:EnergyObservable ;
+    rdfs:label "Transition Energy Consumption" .
+
+kg:TotalEnergyConsumption
+    rdf:type owl:NamedIndividual , kg:EnergyObservable ;
+    rdfs:label "Total Energy Consumption" .
+
+kg:OperationalStateObservable
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Observable ;
+    rdfs:label "Operational State Observable" .
+
+kg:IdlingTime
+    rdf:type owl:NamedIndividual , kg:OperationalStateObservable ;
+    rdfs:label "Idling Time" .
+
+kg:IdleTimePercentage
+    rdf:type owl:NamedIndividual , kg:OperationalStateObservable ;
+    rdfs:label "Idle Time Percentage" .
+
+kg:FulfillmentObservable
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:Observable ;
+    rdfs:label "Fulfillment Observable" .
+
+kg:FGILevel
+    rdf:type owl:NamedIndividual , kg:FulfillmentObservable ;
+    rdfs:label "FGI Level" .
+
+kg:BacklogLevel
+    rdf:type owl:NamedIndividual , kg:FulfillmentObservable ;
+    rdfs:label "Backlog Level" .
+
+kg:DeliveredQuantity
+    rdf:type owl:NamedIndividual , kg:FulfillmentObservable ;
+    rdfs:label "Delivered Quantity" .
+
+kg:TotalDemandQuantity
+    rdf:type owl:NamedIndividual , kg:FulfillmentObservable ;
+    rdfs:label "Total Demand Quantity" .
+
+kg:LostSalesQuantity
+    rdf:type owl:NamedIndividual , kg:FulfillmentObservable ;
+    rdfs:label "Lost Sales Quantity" .
+
+#################################################################
+# Object properties: topology
+#################################################################
+
+kg:feedsInto
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:FlowNode ;
+    rdfs:range kg:FlowNode ;
+    owl:inverseOf kg:fedBy ;
+    rdfs:label "feeds into" ;
+    rdfs:comment "Normal main material-flow topology relation. Defect routing and demand fulfillment are represented by separate policy relations." .
+
+kg:fedBy
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:FlowNode ;
+    rdfs:range kg:FlowNode ;
+    owl:inverseOf kg:feedsInto ;
+    rdfs:label "fed by" .
+
+#################################################################
+# Object properties: FlowNode and Resource
+#################################################################
+
+kg:isRealizedBy
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:FlowNode ;
+    rdfs:range kg:Resource ;
+    owl:inverseOf kg:realizesFlowNode ;
+    rdfs:label "is realized by" .
+
+kg:realizesFlowNode
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:FlowNode ;
+    owl:inverseOf kg:isRealizedBy ;
+    rdfs:label "realizes flow node" .
+
+#################################################################
+# Object properties: Resource and Models
+#################################################################
+
+kg:hasEnergyModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
     rdfs:range kg:EnergyModel ;
     rdfs:label "has energy model" .
 
-kg:hasParameterFact a owl:ObjectProperty ;
-    rdfs:domain kg:ScenarioObject ;
+kg:hasProcessBehaviorModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:ProcessBehaviorModel ;
+    rdfs:label "has process behavior model" .
+
+kg:hasTransportBehaviorModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:TransportBehaviorModel ;
+    rdfs:label "has transport behavior model" .
+
+kg:hasReliabilityModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:ReliabilityModel ;
+    rdfs:label "has reliability model" .
+
+kg:hasInventoryModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:InventoryModel ;
+    rdfs:label "has inventory model" .
+
+#################################################################
+# Object properties: ProcessStage
+#################################################################
+
+kg:hasStageStructureType
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessStage ;
+    rdfs:range kg:StageStructureType ;
+    rdfs:label "has stage structure type" .
+
+kg:hasStageProcessType
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessStage ;
+    rdfs:range kg:StageProcessType ;
+    rdfs:label "has stage process type" .
+
+kg:hasStageMember
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessStage ;
+    rdfs:range kg:Resource ;
+    owl:inverseOf kg:participatesInStage ;
+    rdfs:label "has stage member" .
+
+kg:participatesInStage
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:Resource ;
+    rdfs:range kg:ProcessStage ;
+    owl:inverseOf kg:hasStageMember ;
+    rdfs:label "participates in stage" .
+
+#################################################################
+# Object properties: ProcessBehaviorModel
+#################################################################
+
+kg:hasProcessingTimeModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessBehaviorModel ;
+    rdfs:range kg:ProcessingTimeModel ;
+    rdfs:label "has processing time model" .
+
+kg:hasSetupTimeModel
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessBehaviorModel ;
+    rdfs:range kg:SetupTimeModel ;
+    rdfs:label "has setup time model" .
+
+#################################################################
+# Object properties: Parameter facts
+#################################################################
+
+kg:hasParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ParameterizedEntity ;
     rdfs:range kg:ParameterFact ;
     rdfs:label "has parameter fact" .
 
-kg:hasSourceOfTruth a owl:ObjectProperty ;
+kg:hasEnergyParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:EnergyModel ;
+    rdfs:range kg:EnergyParameterFact ;
+    rdfs:label "has energy parameter fact" .
+
+kg:hasProcessParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:range kg:ProcessParameterFact ;
+    rdfs:label "has process parameter fact" ;
+    rdfs:comment "Used by ProcessingTimeModel and SetupTimeModel." .
+
+kg:hasReliabilityParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:ReliabilityModel ;
+    rdfs:range kg:ReliabilityParameterFact ;
+    rdfs:label "has reliability parameter fact" .
+
+kg:hasTransportParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:TransportBehaviorModel ;
+    rdfs:range kg:TransportParameterFact ;
+    rdfs:label "has transport parameter fact" .
+
+kg:hasStorageParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:InventoryModel ;
+    rdfs:range kg:StorageParameterFact ;
+    rdfs:label "has storage parameter fact" .
+
+kg:hasDemandParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range kg:DemandParameterFact ;
+    rdfs:label "has demand parameter fact" .
+
+kg:hasQualityParameterFact
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain kg:DefectPolicy ;
+    rdfs:range kg:QualityParameterFact ;
+    rdfs:label "has quality parameter fact" .
+
+kg:hasParameterType
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range kg:Parameter ;
+    rdfs:label "has parameter type" .
+
+kg:hasSourceOfTruth
+    rdf:type owl:ObjectProperty ;
     rdfs:domain kg:ParameterFact ;
     rdfs:range kg:SourceOfTruth ;
     rdfs:label "has source of truth" .
 
-kg:hasMember a owl:ObjectProperty ;
-    rdfs:domain kg:ParallelGroup ;
-    rdfs:range kg:ExecutableObject ;
-    rdfs:label "has member" .
+kg:fromProductVariant
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessParameterFact ;
+    rdfs:range kg:ProductVariant ;
+    rdfs:label "from product variant" ;
+    rdfs:comment "Used for sequence-dependent setup-time facts." .
 
-kg:hasTimetable a owl:ObjectProperty ;
-    rdfs:domain kg:ExecutableObject ;
-    rdfs:range kg:Timetable ;
-    rdfs:label "has timetable" .
+kg:toProductVariant
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessParameterFact ;
+    rdfs:range kg:ProductVariant ;
+    rdfs:label "to product variant" ;
+    rdfs:comment "Used for sequence-dependent setup-time facts." .
 
-kg:hasScheduleEntry a owl:ObjectProperty ;
-    rdfs:domain kg:Timetable ;
-    rdfs:range kg:ScheduleEntry ;
-    rdfs:label "has schedule entry" .
+#################################################################
+# Object properties: Observables
+#################################################################
 
-kg:hasDemandPolicy a owl:ObjectProperty ;
+kg:providesObservable
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:EnergyModel ;
+    rdfs:range kg:Observable ;
+    rdfs:label "provides observable" .
+
+kg:providesEnergyObservable
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:providesObservable ;
+    rdfs:domain kg:EnergyModel ;
+    rdfs:range kg:EnergyObservable ;
+    rdfs:label "provides energy observable" .
+
+kg:providesOperationalStateObservable
+    rdf:type owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:providesObservable ;
+    rdfs:domain kg:EnergyModel ;
+    rdfs:range kg:OperationalStateObservable ;
+    rdfs:label "provides operational state observable" .
+
+kg:tracksFulfillmentObservable
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:VariantFulfillmentState ;
+    rdfs:range kg:FulfillmentObservable ;
+    rdfs:label "tracks fulfillment observable" .
+
+#################################################################
+# Object properties: Demand and fulfillment
+#################################################################
+
+kg:hasDemandPolicy
+    rdf:type owl:ObjectProperty ;
     rdfs:domain kg:DemandNode ;
     rdfs:range kg:DemandPolicy ;
     rdfs:label "has demand policy" .
 
-kg:fulfillsDemandFrom a owl:ObjectProperty ;
+kg:fulfilledFrom
+    rdf:type owl:ObjectProperty ;
     rdfs:domain kg:DemandNode ;
-    rdfs:range kg:FinishedGoodsInventory ;
-    rdfs:label "fulfills demand from" .
+    rdfs:range kg:InventoryNode ;
+    rdfs:label "fulfilled from" ;
+    rdfs:comment "The inventory node, typically FGI, used to satisfy demand." .
 
-kg:feedsInto a owl:ObjectProperty ;
-    rdfs:domain kg:FlowObject ;
-    rdfs:range kg:FlowObject ;
-    rdfs:label "feeds into" .
-
-kg:consumesFrom a owl:ObjectProperty ;
-    rdfs:domain kg:ExecutableObject ;
-    rdfs:range kg:FlowObject ;
-    rdfs:label "consumes from" .
-
-kg:producesTo a owl:ObjectProperty ;
-    rdfs:domain kg:ExecutableObject ;
-    rdfs:range kg:FlowObject ;
-    rdfs:label "produces to" .
-
-kg:controlsDemandFor a owl:ObjectProperty ;
+kg:deliveredTo
+    rdf:type owl:ObjectProperty ;
     rdfs:domain kg:DemandNode ;
-    rdfs:range kg:ScenarioObject ;
-    rdfs:label "controls demand for" .
+    rdfs:range kg:ExitNode ;
+    rdfs:label "delivered to" .
 
-kg:scrapsTo a owl:ObjectProperty ;
-    rdfs:domain kg:ScenarioObject ;
-    rdfs:range kg:ScenarioObject ;
-    rdfs:label "scraps to" .
+kg:updatesFulfillmentState
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:DemandNode ;
+    rdfs:range kg:FulfillmentState ;
+    rdfs:label "updates fulfillment state" .
+
+kg:hasVariantFulfillmentState
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:FulfillmentState ;
+    rdfs:range kg:VariantFulfillmentState ;
+    rdfs:label "has variant fulfillment state" .
+
+kg:forProductVariant
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:VariantFulfillmentState ;
+    rdfs:range kg:ProductVariant ;
+    rdfs:label "for product variant" .
+
+kg:appliesToProductVariant
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range kg:ProductVariant ;
+    rdfs:label "applies to product variant" .
 
 #################################################################
-# Datatype properties
+# Object properties: DefectPolicy
 #################################################################
 
-kg:objectName a owl:DatatypeProperty ;
-    rdfs:domain kg:ScenarioObject ;
-    rdfs:range xsd:string ;
-    rdfs:label "object name" .
+kg:hasDefectPolicy
+    rdf:type owl:ObjectProperty ;
+    rdfs:range kg:DefectPolicy ;
+    rdfs:label "has defect policy" ;
+    rdfs:comment "Normally attached to ProcessStage. May be attached to Resource as an override." .
 
-kg:isMachineLike a owl:DatatypeProperty ;
-    rdfs:domain kg:ScenarioObject ;
+kg:routesDefectiveOutputTo
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:DefectPolicy ;
+    rdfs:range kg:ExitNode ;
+    rdfs:label "routes defective output to" .
+
+#################################################################
+# Object properties: ProductionCalendarPolicy
+#################################################################
+
+kg:hasProductionCalendarPolicy
+    rdf:type owl:ObjectProperty ;
+    rdfs:range kg:ProductionCalendarPolicy ;
+    rdfs:label "has production calendar policy" ;
+    rdfs:comment "Normally attached to ProcessStage. May be attached to Resource as an override." .
+
+kg:hasScheduleEntry
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProductionCalendarPolicy ;
+    rdfs:range kg:ScheduleEntry ;
+    rdfs:label "has schedule entry" .
+
+#################################################################
+# Datatype properties: ParameterFact values
+#################################################################
+
+kg:hasNumericValue
+    rdf:type owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "has numeric value" .
+
+kg:hasBooleanValue
+    rdf:type owl:DatatypeProperty ;
+    rdfs:domain kg:ParameterFact ;
     rdfs:range xsd:boolean ;
-    rdfs:label "is machine-like" .
+    rdfs:label "has boolean value" .
 
-kg:parameterName a owl:DatatypeProperty ;
+kg:hasStringValue
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ParameterFact ;
     rdfs:range xsd:string ;
-    rdfs:label "parameter name" .
+    rdfs:label "has string value" .
 
-kg:parameterValue a owl:DatatypeProperty ;
-    rdfs:domain kg:ParameterFact ;
-    rdfs:range xsd:double ;
-    rdfs:label "parameter value" .
-
-kg:parameterUnit a owl:DatatypeProperty ;
+kg:hasParameterUnit
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ParameterFact ;
     rdfs:range xsd:string ;
-    rdfs:label "parameter unit" .
+    rdfs:label "has parameter unit" .
 
-kg:isLocked a owl:DatatypeProperty ;
+kg:isLocked
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ParameterFact ;
     rdfs:range xsd:boolean ;
-    rdfs:label "is locked" .
+    rdfs:label "is locked" ;
+    rdfs:comment "If true, the parameter fact should not be treated as a modifiable decision variable. Concrete modification ranges and decision-variable rules belong to an external rule configuration, not the core ontology." .
 
-kg:sourceType a owl:DatatypeProperty ;
+#################################################################
+# Datatype properties: SourceOfTruth
+#################################################################
+
+kg:sourceIdentifier
+    rdf:type owl:DatatypeProperty ;
+    rdfs:domain kg:SourceOfTruth ;
+    rdfs:range xsd:string ;
+    rdfs:label "source identifier" .
+
+kg:sourceType
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:SourceOfTruth ;
     rdfs:range xsd:string ;
     rdfs:label "source type" .
 
-kg:sourcePath a owl:DatatypeProperty ;
+kg:sourceLocation
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:SourceOfTruth ;
     rdfs:range xsd:string ;
-    rdfs:label "source path" .
+    rdfs:label "source location" .
 
-kg:sourceField a owl:DatatypeProperty ;
-    rdfs:domain kg:ParameterFact ;
-    rdfs:range xsd:string ;
-    rdfs:label "source field" .
+#################################################################
+# Datatype properties: ScheduleEntry
+#################################################################
 
-kg:calendarName a owl:DatatypeProperty ;
-    rdfs:domain kg:Timetable ;
-    rdfs:range xsd:string ;
-    rdfs:label "calendar name" .
-
-kg:dayOfWeek a owl:DatatypeProperty ;
+kg:dayOfWeek
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ScheduleEntry ;
     rdfs:range xsd:string ;
-    rdfs:label "day of week" .
+    rdfs:label "day of week" ;
+    rdfs:comment "Recommended values: Mon, Tue, Wed, Thu, Fri, Sat, Sun." .
 
-kg:startMinute a owl:DatatypeProperty ;
+kg:startMinute
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ScheduleEntry ;
     rdfs:range xsd:integer ;
-    rdfs:label "start minute" .
+    rdfs:label "start minute" ;
+    rdfs:comment "Minute offset from 00:00 of the day. Example: 08:00 = 480." .
 
-kg:endMinute a owl:DatatypeProperty ;
+kg:endMinute
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ScheduleEntry ;
     rdfs:range xsd:integer ;
-    rdfs:label "end minute" .
+    rdfs:label "end minute" ;
+    rdfs:comment "Minute offset from 00:00 of the day. Example: 16:00 = 960." .
 
-kg:isOpenWindow a owl:DatatypeProperty ;
+kg:isOpenWindow
+    rdf:type owl:DatatypeProperty ;
     rdfs:domain kg:ScheduleEntry ;
     rdfs:range xsd:boolean ;
     rdfs:label "is open window" .
-
-kg:demandFrequency a owl:DatatypeProperty ;
-    rdfs:domain kg:DemandPolicy ;
-    rdfs:range xsd:string ;
-    rdfs:label "demand frequency" .
-
-kg:demandVariationMinFactor a owl:DatatypeProperty ;
-    rdfs:domain kg:DemandPolicy ;
-    rdfs:range xsd:double ;
-    rdfs:label "demand variation min factor" .
-
-kg:demandVariationMaxFactor a owl:DatatypeProperty ;
-    rdfs:domain kg:DemandPolicy ;
-    rdfs:range xsd:double ;
-    rdfs:label "demand variation max factor" .
-
-kg:backlogAllowed a owl:DatatypeProperty ;
-    rdfs:domain kg:DemandPolicy ;
-    rdfs:range xsd:boolean ;
-    rdfs:label "backlog allowed" .
-
-kg:mustEventuallyFulfill a owl:DatatypeProperty ;
-    rdfs:domain kg:DemandPolicy ;
-    rdfs:range xsd:boolean ;
-    rdfs:label "must eventually fulfill" .
