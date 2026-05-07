@@ -1,8 +1,8 @@
 import os
 import re
-import time
 import sys
 import json
+import time
 from pathlib import Path
 
 from matplotlib import pyplot as plt
@@ -15,12 +15,10 @@ from agents.evaluator import Evaluater
 from agents.cpdagent import CPD
 
 from kg.scenario_loader import ScenarioLoader
-from kg.builder_grounding_summary import compile_builder_grounding_summary
+from kg.builders.rdf_graph_builder import RDFGraphBuilder
+from kg.builder_grounding_summary import compile_builder_inputs_from_graph
+from kg.builder_input_loader import load_builder_text_inputs
 from kg.action_space import ActionSpaceCompiler
-from kg.pipeline_loader import (
-    load_scenario_inputs_via_config,
-    build_run_graph_via_config,
-)
 
 from helpers.other_helpers import (
     save_model,
@@ -37,10 +35,10 @@ def _patch_matplotlib_show_for_autosave():
         s = s.strip() if s else "figure"
         s = re.sub(r'[\\/:*?"<>|]+', "_", s)
         s = re.sub(r"\s+", "_", s)
-        return s[:80] if len(s) > 80 else s
+        return s[:80]
 
     def patched_show(*args, **kwargs):
-        fig_dir = os.getenv("GENAI_DES_FIG_DIR", "")
+        fig_dir = os.getenv("GENAI_DES_FIG_DIR", "").strip()
         ts = os.getenv("GENAI_DES_RUN_TS", time.strftime("%Y%m%d_%H%M%S"))
 
         if fig_dir:
@@ -56,8 +54,7 @@ def _patch_matplotlib_show_for_autosave():
                 if not title and fig.axes:
                     title = fig.axes[0].get_title() or ""
 
-                name = _safe_name(title) if title else f"fig_{num}"
-                out = Path(fig_dir) / f"{name}_{ts}.png"
+                out = Path(fig_dir) / f"{_safe_name(title or f'fig_{num}')}_{ts}.png"
 
                 try:
                     fig.savefig(out, dpi=200, bbox_inches="tight")
@@ -69,20 +66,19 @@ def _patch_matplotlib_show_for_autosave():
     plt.show = patched_show
 
 
-_patch_matplotlib_show_for_autosave()
+def _setup_logging():
+    log_path = os.getenv("GENAI_DES_LOG_FILE", "").strip()
 
+    if not log_path:
+        return
 
-_log_path = os.getenv("GENAI_DES_LOG_FILE", "").strip()
-_log_f = None
+    Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+    log_file = open(log_path, "w", encoding="utf-8", buffering=1)
 
-if _log_path:
-    Path(_log_path).parent.mkdir(parents=True, exist_ok=True)
-    _log_f = open(_log_path, "w", encoding="utf-8", buffering=1)
+    stdout = sys.stdout
+    stderr = sys.stderr
 
-    _stdout = sys.stdout
-    _stderr = sys.stderr
-
-    class _Tee:
+    class Tee:
         def __init__(self, *streams):
             self.streams = streams
 
@@ -98,15 +94,39 @@ if _log_path:
         def isatty(self):
             return any(getattr(stream, "isatty", lambda: False)() for stream in self.streams)
 
-    sys.stdout = _Tee(_stdout, _log_f)
-    sys.stderr = _Tee(_stderr, _log_f)
+    sys.stdout = Tee(stdout, log_file)
+    sys.stderr = Tee(stderr, log_file)
 
 
 def pretty_json(payload) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
 
 
-def compile_action_space_if_enabled(scenario: dict, final_path: str) -> dict | None:
+def build_run_graph(scenario_loader: ScenarioLoader, scenario: dict, final_path: str | Path) -> dict:
+    kg_cfg = scenario.get("kg", {})
+
+    if not kg_cfg.get("enabled", False):
+        raise ValueError("kg.enabled must be true because Builder inputs are compiled from the run-local RDF graph.")
+
+    scenario_id = scenario["scenario_id"]
+    graph_path = Path(final_path) / "kg" / f"{scenario_id}_graph.ttl"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+
+    ir = scenario_loader.build_ir(scenario)
+
+    graph_builder = RDFGraphBuilder(output_path=str(graph_path.resolve()))
+    graph = graph_builder.build_from_ir(ir)
+    saved_path = str(Path(graph_builder.save()).resolve())
+
+    scenario["kg"]["data_graph_path"] = saved_path
+
+    return {
+        "path": saved_path,
+        "triple_count": len(graph),
+    }
+
+
+def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
     kg_cfg = scenario.get("kg", {})
 
     if not kg_cfg.get("enabled", False):
@@ -114,23 +134,23 @@ def compile_action_space_if_enabled(scenario: dict, final_path: str) -> dict | N
         return None
 
     data_graph_path = kg_cfg.get("data_graph_path")
+
     if not data_graph_path:
-        raise ValueError(
-            "KG is enabled, but scenario['kg']['data_graph_path'] is empty. "
-            "Run-local RDF graph generation must run before action-space compilation."
-        )
+        raise ValueError("scenario['kg']['data_graph_path'] is missing. Build the run-local RDF graph first.")
 
     scenario_id = scenario["scenario_id"]
-    output_path = str((Path(final_path) / "kg" / f"{scenario_id}_action_space.json").resolve())
+    output_path = Path(final_path) / "kg" / f"{scenario_id}_action_space.json"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     compiler = ActionSpaceCompiler(
         data_graph_path=data_graph_path,
         ontology_path=kg_cfg["ontology_path"],
         rules_path=kg_cfg["rules_path"],
-        output_path=output_path,
+        output_path=str(output_path.resolve()),
     )
 
     saved_path = compiler.save_json()
+
     payload = {
         "summary": compiler.summarize(),
         "actions": compiler.compile_as_dicts(),
@@ -141,25 +161,6 @@ def compile_action_space_if_enabled(scenario: dict, final_path: str) -> dict | N
     print(pretty_json(payload["summary"]))
 
     return payload
-
-
-def compile_grounding_summary_if_enabled(scenario: dict) -> str:
-    kg_cfg = scenario.get("kg", {})
-
-    if not kg_cfg.get("builder_grounding_enabled", False):
-        return ""
-
-    data_graph_path = kg_cfg.get("data_graph_path")
-    if not data_graph_path:
-        raise ValueError(
-            "builder_grounding_enabled is true, but scenario['kg']['data_graph_path'] is empty. "
-            "Run-local RDF graph generation must run before grounding-summary compilation."
-        )
-
-    return compile_builder_grounding_summary(
-        data_graph_path=data_graph_path,
-        ontology_path=kg_cfg.get("ontology_path"),
-    )
 
 
 def normalize_optimizer_output(suggestions):
@@ -218,18 +219,18 @@ def normalize_optimizer_output(suggestions):
 
     for item in raw_steps:
         if isinstance(item, str):
-            text = item.strip()
+            instruction = item.strip()
         elif isinstance(item, dict):
-            text = (
+            instruction = (
                 item.get("instruction")
                 or item.get("description")
                 or item.get("code_change")
                 or ""
             ).strip()
         else:
-            text = str(item).strip()
+            instruction = str(item).strip()
 
-        if text:
+        if instruction:
             proposal_records.append(
                 {
                     "source": "optimizer_free_text",
@@ -243,61 +244,45 @@ def normalize_optimizer_output(suggestions):
                     "hard_constraints": [],
                     "repair_hints": [],
                     "justification": "",
-                    "instruction": text,
+                    "instruction": instruction,
                 }
             )
 
     return proposal_records
 
 
-client = OpenAI()
+def choose_blueprint(scenario: dict) -> str:
+    manual_bottleneck = input(
+        "Do you want to work with the utilization for bottleneck analysis (type 1) "
+        "or the active period (type 2)? Enter 1 or 2 "
+    ).strip().lower()
 
-
-def main():
-    scenario_id = os.getenv("GENAI_DES_SCENARIO", "sample")
-
-    scenario_loader = ScenarioLoader(r".\config\scenarios")
-    scenario = scenario_loader.load(scenario_id)
-    scenario_id = scenario["scenario_id"]
-
-    input_mode = scenario["input_mode"]
-    blueprint_active_path = scenario["blueprints"]["active_path"]
-    blueprint_utilization_path = scenario["blueprints"]["utilization_path"]
-
-    final_path = os.getenv(
-        "GENAI_DES_RUN_DIR",
-        scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline"),
-    )
-    Path(final_path).mkdir(parents=True, exist_ok=True)
-
-    graph_info = build_run_graph_via_config(scenario, final_path)
-
-    if graph_info["enabled"]:
-        print("Scenario graph built from ScenarioIR.")
-        print(f"Scenario graph triples: {graph_info['triple_count']}")
-        print(f"Scenario graph path: {graph_info['path']}")
+    if manual_bottleneck == "1":
+        path = scenario["blueprints"]["utilization_path"]
+    elif manual_bottleneck == "2":
+        path = scenario["blueprints"]["active_path"]
     else:
-        print("KG graph generation is disabled for this scenario.")
+        raise IndexError("Please enter 1 or 2.")
 
-    action_space_payload = compile_action_space_if_enabled(scenario, final_path)
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
 
-    loaded = load_scenario_inputs_via_config(scenario)
 
-    stations_md = loaded["stations_md"]
-    sequence_text = loaded["sequence_text"]
-    buffers_info_specific = loaded["buffers_info"]
-    defect_info = loaded["defect_info"]
-    cpd_info = loaded["cpd_info"]
-    source_summary = loaded["source_summary"]
+def make_manual_note(scenario: dict) -> str:
+    notes = scenario.get("builder_notes", [])
 
-    mode_names = {
-        "eventlog": "eventlog mode",
-        "parameter": "parameter mode",
-    }
-    mode_name = mode_names.get(input_mode, f"{input_mode} mode")
+    if isinstance(notes, str):
+        notes = [notes]
 
+    if not notes:
+        return ""
+
+    return "Scenario-specific builder notes:\n- " + "\n- ".join(notes)
+
+
+def print_source_inputs(scenario_id: str, source_summary: dict, stations_md: str, sequence_text: str) -> None:
     print(f"Using scenario: {scenario_id}")
-    print(f"Input mode: {mode_name}")
+    print(f"Input mode: {source_summary.get('mode_name', source_summary.get('input_mode', 'rdf_graph'))}")
 
     for key, value in source_summary.items():
         if key not in {"input_mode", "mode_name"}:
@@ -307,50 +292,61 @@ def main():
     print("")
     print(sequence_text)
 
-    manual_bottleneck = input(
-        "Do you want to work with the utilization for bottleneck analysis (type 1) "
-        "or the active period (type 2)? Enter 1 or 2 "
-    ).strip().lower()
 
-    if manual_bottleneck == "1":
-        with open(blueprint_utilization_path, "r", encoding="utf-8") as f:
-            blueprint_code = f.read()
-    elif manual_bottleneck == "2":
-        with open(blueprint_active_path, "r", encoding="utf-8") as f:
-            blueprint_code = f.read()
-    else:
-        raise IndexError("Please enter 1 or 2.")
+def main():
+    _setup_logging()
+    _patch_matplotlib_show_for_autosave()
 
-    builder_grounding_summary = compile_grounding_summary_if_enabled(scenario)
+    client = OpenAI()
 
-    builder_notes = scenario.get("builder_notes", [])
-    if isinstance(builder_notes, str):
-        builder_notes = [builder_notes]
+    scenario_id = os.getenv("GENAI_DES_SCENARIO", "sample")
+    scenario_loader = ScenarioLoader(r".\config\scenarios")
+    scenario = scenario_loader.load(scenario_id)
+    scenario_id = scenario["scenario_id"]
 
-    manual_note = ""
-    if builder_notes:
-        manual_note = "Scenario-specific builder notes:\n- " + "\n- ".join(builder_notes)
+    final_path = os.getenv(
+        "GENAI_DES_RUN_DIR",
+        scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline"),
+    )
+    Path(final_path).mkdir(parents=True, exist_ok=True)
+
+    graph_info = build_run_graph(scenario_loader, scenario, final_path)
+
+    print("Scenario graph built from ScenarioIR.")
+    print(f"Scenario graph triples: {graph_info['triple_count']}")
+    print(f"Scenario graph path: {graph_info['path']}")
+
+    action_space_payload = compile_action_space(scenario, final_path)
+
+    builder_inputs = compile_builder_inputs_from_graph(scenario["kg"]["data_graph_path"])
+    aux_inputs = load_builder_text_inputs(scenario)
+
+    stations_md = builder_inputs["stations_md"]
+    sequence_text = builder_inputs["sequence_text"]
+    source_summary = builder_inputs["source_summary"]
+    builder_grounding_summary = builder_inputs["builder_grounding_summary"]
+    cpd_info = aux_inputs["cpd_info"]
+
+    print_source_inputs(scenario_id, source_summary, stations_md, sequence_text)
+
+    blueprint_code = choose_blueprint(scenario)
 
     builder = ModelBuilder(client)
-
     model_code = builder.build(
         blueprint_code=blueprint_code,
         stations_table_md=stations_md,
         sequence_text=sequence_text,
-        buffers=buffers_info_specific,
-        defects=defect_info,
-        manual_note=manual_note,
+        buffers="",
+        defects="",
+        manual_note=make_manual_note(scenario),
         builder_grounding_summary=builder_grounding_summary,
     )
 
     clean_initial_model = remove_code_wrappers(model_code)
-
     save_model(clean_initial_model, final_path, "initial_model.py")
     init_model_path = os.path.join(final_path, "initial_model.py")
 
-    manual = input(
-        "Do you want to manually edit the initial model before proceeding? (y/n): "
-    ).strip().lower()
+    manual = input("Do you want to manually edit the initial model before proceeding? (y/n): ").strip().lower()
 
     if manual == "y":
         print(f" Please open and edit:\n  {init_model_path}\n When you're done, save it and press Enter.")
@@ -367,7 +363,6 @@ def main():
     print(kpis_original)
 
     optimizer = Modeloptimizer(client)
-
     suggestions = optimizer.optimize(
         model_code=clean_initial_model,
         action_space=action_space_payload,
@@ -405,11 +400,7 @@ def main():
     if not proposal_records:
         raise ValueError("No proposal records available after optimizer selection.")
 
-    step_list = [
-        record["instruction"]
-        for record in proposal_records
-        if record.get("instruction")
-    ]
+    step_list = [record["instruction"] for record in proposal_records if record.get("instruction")]
 
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
