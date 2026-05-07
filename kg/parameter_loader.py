@@ -160,32 +160,20 @@ def _build_stations_md(resources: List[Dict[str, Any]]) -> str:
     """
     Build a human-readable resource summary for the model builder.
 
-    This intentionally keeps the name 'stations_md' to preserve the existing
-    main.py contract, even though the new source is the canonical resources sheet.
+    The name 'stations_md' is preserved for the existing main.py contract,
+    but the content now follows the canonical parameter workbook schema.
     """
-
-    included_types = {
-        "Operation",
-        "Assembly",
-        "Conveyor",
-        "Buffer",
-        "FinishedGoodsInventory",
-        "Source",
-        "Sink",
-        "DemandNode",
-    }
 
     filtered = [
         record
         for record in resources
         if _as_text(record.get("object_id"))
-        and _as_text(record.get("semantic_type")) in included_types
     ]
 
     columns = [
         "object_id",
-        "semantic_type",
-        "raw_type",
+        "flow_node_type",
+        "stage_process_type",
         "process_time_s",
         "availability_pct",
         "mttr_s",
@@ -194,10 +182,7 @@ def _build_stations_md(resources: List[Dict[str, Any]]) -> str:
         "capacity_parts",
         "working_power_kw",
         "waiting_power_kw",
-        "transition_power_kw",
-        "energy_model",
-        "capability_profile",
-        "is_machine_like",
+        "transition_energy_per_event",
     ]
 
     df = _records_to_dataframe(filtered, columns)
@@ -215,13 +200,24 @@ def _build_stations_md(resources: List[Dict[str, Any]]) -> str:
 def _build_flow_lines(flow_edges: List[Dict[str, Any]], relation_filter: str) -> List[str]:
     lines: List[str] = []
 
+    relation_map = {
+        "feedsInto": "feeds_into",
+        "feeds_into": "feeds_into",
+        "side_input": "side_input",
+        "defect_scrap": "defect_scrap",
+        "fulfilled_from": "fulfilled_from",
+        "fulfills_into": "fulfills_into",
+    }
+
     for edge in flow_edges:
-        relation = _as_text(edge.get("relation"))
+        raw_relation = _as_text(edge.get("relation_type"))
+        relation = relation_map.get(raw_relation, raw_relation)
+
         if relation != relation_filter:
             continue
 
-        src = _as_text(edge.get("src"))
-        dst = _as_text(edge.get("dst"))
+        src = _as_text(edge.get("source_node_id"))
+        dst = _as_text(edge.get("target_node_id"))
 
         if not src or not dst:
             continue
@@ -324,8 +320,8 @@ def _summarize_workbook(
     resource_type_counts: Dict[str, int] = {}
 
     for record in resources:
-        semantic_type = _as_text(record.get("semantic_type"), "Unknown")
-        resource_type_counts[semantic_type] = resource_type_counts.get(semantic_type, 0) + 1
+        flow_node_type = _as_text(record.get("flow_node_type"), "Unknown")
+        resource_type_counts[flow_node_type] = resource_type_counts.get(flow_node_type, 0) + 1
 
     return {
         "input_mode": "parameter",

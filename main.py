@@ -19,10 +19,8 @@ from kg.builder_grounding_summary import compile_builder_grounding_summary
 from kg.action_space import ActionSpaceCompiler
 from kg.pipeline_loader import (
     load_scenario_inputs_via_config,
-    build_scenario_ir_via_config,
-    build_graph_path_for_run,
+    build_run_graph_via_config,
 )
-from kg.builders.rdf_graph_builder import RDFGraphBuilder
 
 from helpers.other_helpers import (
     save_model,
@@ -32,7 +30,6 @@ from helpers.other_helpers import (
 )
 
 
-# --- Auto-save matplotlib figures to runs\<exp>\fig via env vars ---
 def _patch_matplotlib_show_for_autosave():
     orig_show = plt.show
 
@@ -75,7 +72,6 @@ def _patch_matplotlib_show_for_autosave():
 _patch_matplotlib_show_for_autosave()
 
 
-# --- Tee stdout/stderr to log file (full interactive trace) ---
 _log_path = os.getenv("GENAI_DES_LOG_FILE", "").strip()
 _log_f = None
 
@@ -110,30 +106,63 @@ def pretty_json(payload) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
 
 
+def compile_action_space_if_enabled(scenario: dict, final_path: str) -> dict | None:
+    kg_cfg = scenario.get("kg", {})
+
+    if not kg_cfg.get("enabled", False):
+        print("KG action space is disabled for this scenario.")
+        return None
+
+    data_graph_path = kg_cfg.get("data_graph_path")
+    if not data_graph_path:
+        raise ValueError(
+            "KG is enabled, but scenario['kg']['data_graph_path'] is empty. "
+            "Run-local RDF graph generation must run before action-space compilation."
+        )
+
+    scenario_id = scenario["scenario_id"]
+    output_path = str((Path(final_path) / "kg" / f"{scenario_id}_action_space.json").resolve())
+
+    compiler = ActionSpaceCompiler(
+        data_graph_path=data_graph_path,
+        ontology_path=kg_cfg["ontology_path"],
+        rules_path=kg_cfg["rules_path"],
+        output_path=output_path,
+    )
+
+    saved_path = compiler.save_json()
+    payload = {
+        "summary": compiler.summarize(),
+        "actions": compiler.compile_as_dicts(),
+    }
+
+    print(f"KG-derived action space saved to: {saved_path}")
+    print("Action space summary:")
+    print(pretty_json(payload["summary"]))
+
+    return payload
+
+
+def compile_grounding_summary_if_enabled(scenario: dict) -> str:
+    kg_cfg = scenario.get("kg", {})
+
+    if not kg_cfg.get("builder_grounding_enabled", False):
+        return ""
+
+    data_graph_path = kg_cfg.get("data_graph_path")
+    if not data_graph_path:
+        raise ValueError(
+            "builder_grounding_enabled is true, but scenario['kg']['data_graph_path'] is empty. "
+            "Run-local RDF graph generation must run before grounding-summary compilation."
+        )
+
+    return compile_builder_grounding_summary(
+        data_graph_path=data_graph_path,
+        ontology_path=kg_cfg.get("ontology_path"),
+    )
+
+
 def normalize_optimizer_output(suggestions):
-    """
-    Convert optimizer output into structured proposal records.
-
-    Preferred KG-enhanced shape:
-    {
-        "selected_actions": [
-            {
-                "action_id": ...,
-                "action_type": ...,
-                "target": ...,
-                "parameter": ...,
-                "chosen_value": ...,
-                "generated_instruction": ...
-            }
-        ],
-        "instructions": [...]
-    }
-
-    Legacy-compatible shape:
-    {
-        "instructions": [...]
-    }
-    """
     proposal_records = []
 
     if isinstance(suggestions, dict):
@@ -187,11 +216,9 @@ def normalize_optimizer_output(suggestions):
     else:
         raise ValueError("Unexpected format from optimizer.")
 
-    # Legacy / fallback normalization
     for item in raw_steps:
         if isinstance(item, str):
             text = item.strip()
-
         elif isinstance(item, dict):
             text = (
                 item.get("instruction")
@@ -199,14 +226,13 @@ def normalize_optimizer_output(suggestions):
                 or item.get("code_change")
                 or ""
             ).strip()
-
         else:
             text = str(item).strip()
 
         if text:
             proposal_records.append(
                 {
-                    "source": "optimizer_legacy",
+                    "source": "optimizer_free_text",
                     "action_id": None,
                     "action_type": None,
                     "target": None,
@@ -228,11 +254,11 @@ client = OpenAI()
 
 
 def main():
-    # ---- Scenario selection ----
     scenario_id = os.getenv("GENAI_DES_SCENARIO", "sample")
 
     scenario_loader = ScenarioLoader(r".\config\scenarios")
     scenario = scenario_loader.load(scenario_id)
+    scenario_id = scenario["scenario_id"]
 
     input_mode = scenario["input_mode"]
     blueprint_active_path = scenario["blueprints"]["active_path"]
@@ -242,65 +268,19 @@ def main():
         "GENAI_DES_RUN_DIR",
         scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline"),
     )
+    Path(final_path).mkdir(parents=True, exist_ok=True)
 
-    kg_cfg = scenario.get("kg", {})
+    graph_info = build_run_graph_via_config(scenario, final_path)
 
-    # ---- Build graph for this run from scenario-configured IR pipeline ----
-    graph_path_for_this_run = ""
-
-    if kg_cfg.get("enabled", False) or kg_cfg.get("builder_grounding_enabled", False):
-        ir = build_scenario_ir_via_config(scenario)
-
-        graph_output_path = build_graph_path_for_run(
-            final_path=final_path,
-            scenario_id=scenario_id,
-        )
-
-        rdf_builder = RDFGraphBuilder(output_path=graph_output_path)
-        graph = rdf_builder.build_from_ir(ir)
-        saved_graph_path = rdf_builder.save()
-
-        graph_path_for_this_run = str(Path(saved_graph_path).resolve())
-
+    if graph_info["enabled"]:
         print("Scenario graph built from ScenarioIR.")
-        print(f"Scenario graph triples: {len(graph)}")
-        print(f"Scenario graph path: {graph_path_for_this_run}")
-
-    # ---- Compile KG-derived action space for optimizer ----
-    action_space_payload = None
-
-    if kg_cfg.get("enabled", False):
-        if not graph_path_for_this_run:
-            raise ValueError(
-                "KG is enabled, but graph_path_for_this_run is empty."
-            )
-
-        action_space_output_path = str(
-            (Path(final_path) / "kg" / f"{scenario_id}_action_space.json").resolve()
-        )
-
-        action_compiler = ActionSpaceCompiler(
-            data_graph_path=graph_path_for_this_run,
-            ontology_path=kg_cfg["ontology_path"],
-            rules_path=kg_cfg["rules_path"],
-            output_path=action_space_output_path,
-        )
-
-        action_space_path = action_compiler.save_json()
-
-        action_space_payload = {
-            "summary": action_compiler.summarize(),
-            "actions": action_compiler.compile_as_dicts(),
-        }
-
-        print(f"KG-derived action space saved to: {action_space_path}")
-        print("Action space summary:")
-        print(pretty_json(action_space_payload["summary"]))
-
+        print(f"Scenario graph triples: {graph_info['triple_count']}")
+        print(f"Scenario graph path: {graph_info['path']}")
     else:
-        print("KG action space is disabled for this scenario.")
+        print("KG graph generation is disabled for this scenario.")
 
-    # ---- Load scenario inputs ----
+    action_space_payload = compile_action_space_if_enabled(scenario, final_path)
+
     loaded = load_scenario_inputs_via_config(scenario)
 
     stations_md = loaded["stations_md"]
@@ -327,7 +307,6 @@ def main():
     print("")
     print(sequence_text)
 
-    # ---- Read the blueprint ----
     manual_bottleneck = input(
         "Do you want to work with the utilization for bottleneck analysis (type 1) "
         "or the active period (type 2)? Enter 1 or 2 "
@@ -336,39 +315,22 @@ def main():
     if manual_bottleneck == "1":
         with open(blueprint_utilization_path, "r", encoding="utf-8") as f:
             blueprint_code = f.read()
-
     elif manual_bottleneck == "2":
         with open(blueprint_active_path, "r", encoding="utf-8") as f:
             blueprint_code = f.read()
-
     else:
         raise IndexError("Please enter 1 or 2.")
 
-    # ---- Compile builder grounding summary ----
-    builder_grounding_summary = ""
+    builder_grounding_summary = compile_grounding_summary_if_enabled(scenario)
 
-    if kg_cfg.get("builder_grounding_enabled", False):
-        if not graph_path_for_this_run:
-            raise ValueError(
-                "builder_grounding_enabled is True, but graph_path_for_this_run is empty."
-            )
-
-        builder_grounding_summary = compile_builder_grounding_summary(
-            data_graph_path=graph_path_for_this_run
-        )
-
-    # ---- Scenario-specific manual builder notes ----
     builder_notes = scenario.get("builder_notes", [])
-
     if isinstance(builder_notes, str):
         builder_notes = [builder_notes]
 
     manual_note = ""
-
     if builder_notes:
         manual_note = "Scenario-specific builder notes:\n- " + "\n- ".join(builder_notes)
 
-    # ---- Build baseline model ----
     builder = ModelBuilder(client)
 
     model_code = builder.build(
@@ -386,7 +348,6 @@ def main():
     save_model(clean_initial_model, final_path, "initial_model.py")
     init_model_path = os.path.join(final_path, "initial_model.py")
 
-    # ---- Manual adaptation of initial model (Nils flow preserved) ----
     manual = input(
         "Do you want to manually edit the initial model before proceeding? (y/n): "
     ).strip().lower()
@@ -400,15 +361,11 @@ def main():
 
         print("Loaded your manually adapted model.")
 
-    # ---- Baseline simulation / KPI retrieval ----
     kpis_original = retrieve_KPIs(clean_initial_model, "Original model")
 
-    results = []
-    results.append(kpis_original)
-
+    results = [kpis_original]
     print(kpis_original)
 
-    # ---- Optimizer ----
     optimizer = Modeloptimizer(client)
 
     suggestions = optimizer.optimize(
@@ -420,7 +377,7 @@ def main():
     print(pretty_json(suggestions))
 
     proposal_records = normalize_optimizer_output(suggestions)
-    # ---- Human manual input (Nils flow preserved) ----
+
     human_input = input(
         "Do you want to manually add one change to the model? "
         "If yes please answer with the change (leave blank to skip): "
@@ -428,7 +385,6 @@ def main():
 
     if human_input:
         print("Added human input.")
-
         proposal_records.append(
             {
                 "source": "human_manual_input",
@@ -449,26 +405,21 @@ def main():
     if not proposal_records:
         raise ValueError("No proposal records available after optimizer selection.")
 
-    # ---- Reconstruct Nils-style step_list for CPD ----
     step_list = [
         record["instruction"]
         for record in proposal_records
         if record.get("instruction")
     ]
 
-    # ---- CPD check (Nils flow preserved) ----
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
-    # ---- Adapt all proposals ----
     for idx, record in enumerate(proposal_records, start=1):
-        step = record["instruction"]
-
         adaptor = Modeladaptor(client)
 
         adapted_model = adaptor.adapter(
             original_code=clean_initial_model,
-            instruction=step,
+            instruction=record["instruction"],
             proposal_record=record,
             final_path=final_path,
             multi_agent_setting=True,
@@ -479,7 +430,6 @@ def main():
 
     print(results)
 
-    # ---- Evaluate all results ----
     evaluator = Evaluater(client)
     print(evaluator.evaluate(results))
 

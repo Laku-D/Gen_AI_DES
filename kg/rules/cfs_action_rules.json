@@ -1,8 +1,7 @@
 {
   "schema_version": "2.0",
   "scenario_id": "cfs_line",
-  "description": "Action-policy layer for the CFS line. Actions are compiled through semantic type, capability profile, parameter facts, and policy rules.",
-
+  "description": "Action-policy layer for the CFS line. Actions are compiled from ontology v2 ProcessStage/Resource targets and canonical ParameterType names.",
   "global_forbidden_actions": [
     {
       "action_key": "overtime",
@@ -17,12 +16,10 @@
       "reason": "The order of operations cannot be changed."
     }
   ],
-
   "global_scope_policy": {
     "default_scope": "whole_process_step",
     "description": "Any improvement must be applied at process-step level, not to an arbitrary fragment of a step."
   },
-
   "scope_rules": {
     "stage_scope_rules": {
       "PG70": {
@@ -54,87 +51,68 @@
       }
     }
   },
-
   "parameter_locks": {
     "OP70_1": {
       "locked_parameters": [
-        "process_time_distribution",
-        "process_time_distribution_parameters",
-        "process_time"
+        "ProcessingTime"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "OP70_2": {
       "locked_parameters": [
-        "process_time_distribution",
-        "process_time_distribution_parameters",
-        "process_time"
+        "ProcessingTime"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "OP70_3": {
       "locked_parameters": [
-        "process_time_distribution",
-        "process_time_distribution_parameters",
-        "process_time"
+        "ProcessingTime"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
     },
     "PG70": {
       "locked_parameters": [
-        "process_time_distribution",
-        "process_time_distribution_parameters",
-        "process_time"
+        "ProcessingTime"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Stage-level OP70 process-time behavior is represented in the canonical parameter workbook and must remain consistent across all presses."
     },
     "C1": {
       "locked_parameters": [
-        "length"
+        "TransportLength"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     },
     "OP20": {
       "locked_parameters": [
-        "length"
+        "TransportLength"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     },
     "OP120": {
       "locked_parameters": [
-        "length"
+        "TransportLength"
       ],
       "source_of_truth": "cfs_parameters.xlsx::resources",
       "reason": "Physical conveyor length is a fixed design fact."
     }
   },
-
   "action_rules": {
     "increase_availability": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
-        "Conveyor",
-        "ParallelStage"
+        "ReliabilityCapable"
       ],
-      "supported_profiles": [
-        "OperationProfile",
-        "AssemblyProfile",
-        "ConveyorizedWasherProfile",
-        "ConveyorizedCuringProfile",
-        "ParallelStageProfile"
-      ],
+      "supported_profiles": [],
       "max_relative_increase": 0.05,
       "parameter_mapping": [
-        "availability"
+        "Availability"
       ],
       "hard_constraints": [
         "Resulting availability must not exceed 100%.",
@@ -146,23 +124,18 @@
         "improved robot programming"
       ]
     },
-
     "decrease_processing_time": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
+        "OperationProcess",
+        "AssemblyProcess",
         "ParallelStage"
       ],
-      "supported_profiles": [
-        "OperationProfile",
-        "AssemblyProfile",
-        "ParallelStageProfile"
-      ],
-      "max_relative_decrease": 0.10,
+      "supported_profiles": [],
+      "max_relative_decrease": 0.1,
       "parameter_mapping": [
-        "process_time"
+        "ProcessingTime"
       ],
       "hard_constraints": [
         "The decrease is capped at 10% relative to the current baseline value.",
@@ -173,21 +146,16 @@
         "improved robot programming"
       ]
     },
-
     "increase_transport_speed": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Conveyor"
+        "TransportCapable"
       ],
-      "supported_profiles": [
-        "PassiveTransportProfile",
-        "ConveyorizedWasherProfile",
-        "ConveyorizedCuringProfile"
-      ],
-      "max_relative_increase": 0.10,
+      "supported_profiles": [],
+      "max_relative_increase": 0.1,
       "parameter_mapping": [
-        "speed"
+        "TransportSpeed"
       ],
       "hard_constraints": [
         "Only conveyors with an explicit speed parameter may receive this action.",
@@ -198,23 +166,18 @@
         "higher conveyor speed"
       ]
     },
-
     "decrease_setup_time": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
+        "OperationProcess",
+        "AssemblyProcess",
         "ParallelStage"
       ],
-      "supported_profiles": [
-        "OperationProfile",
-        "AssemblyProfile",
-        "ParallelStageProfile"
-      ],
-      "max_relative_decrease": 0.30,
+      "supported_profiles": [],
+      "max_relative_decrease": 0.3,
       "parameter_mapping": [
-        "setup_time"
+        "SetupTime"
       ],
       "hard_constraints": [
         "The decrease is capped at 30% relative to the current baseline value.",
@@ -225,26 +188,16 @@
         "SMED project"
       ]
     },
-
     "decrease_down_time": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
-        "Conveyor",
-        "ParallelStage"
+        "ReliabilityCapable"
       ],
-      "supported_profiles": [
-        "OperationProfile",
-        "AssemblyProfile",
-        "ConveyorizedWasherProfile",
-        "ConveyorizedCuringProfile",
-        "ParallelStageProfile"
-      ],
-      "max_relative_decrease": 0.20,
+      "supported_profiles": [],
+      "max_relative_decrease": 0.2,
       "parameter_mapping": [
-        "mttr"
+        "MeanTimeToRepair"
       ],
       "hard_constraints": [
         "The decrease is capped at 20% relative to the current baseline value.",
@@ -255,19 +208,15 @@
         "more operators monitoring the machines"
       ]
     },
-
     "increase_buffer_capacity": {
       "enabled": true,
       "scope": "buffer_or_storage_object",
       "allowed_target_types": [
-        "Buffer",
-        "Store",
-        "FinishedGoodsInventory"
+        "InventoryNode",
+        "InventoryCapable",
+        "StorageCapable"
       ],
-      "supported_profiles": [
-        "FiniteBufferProfile",
-        "FGIStoreProfile"
-      ],
+      "supported_profiles": [],
       "allowed_targets": [
         "B1",
         "B2",
@@ -280,7 +229,7 @@
         "StoreFGI"
       ],
       "parameter_mapping": [
-        "capacity"
+        "StorageCapacity"
       ],
       "hard_constraints": [
         "Capacity must remain a positive integer.",
@@ -292,13 +241,14 @@
         "increase FGI capacity"
       ]
     },
-
     "add_buffer": {
       "enabled": true,
       "scope": "topology_extension",
       "compiler_support": "deferred_topology_extension",
       "allowed_target_types": [
-        "Buffer"
+        "InventoryNode",
+        "InventoryCapable",
+        "StorageCapable"
       ],
       "supported_profiles": [],
       "allowed_insertion_zones": [
@@ -315,20 +265,15 @@
         "add an investment buffer before a constrained stage"
       ]
     },
-
     "add_parallel_operation": {
       "enabled": true,
       "scope": "process_step_extension",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
         "ParallelStage"
       ],
-      "supported_profiles": [
-        "ParallelStageProfile"
-      ],
+      "supported_profiles": [],
       "parameter_mapping": [
-        "number_of_parallel_units"
+        "NumberOfParallelUnits"
       ],
       "hard_constraints": [
         "The new parallel operation must preserve operation order.",
@@ -339,29 +284,18 @@
         "add a parallel operation as an investment measure"
       ]
     },
-
     "decrease_power_level": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
-        "Operation",
-        "Assembly",
-        "Conveyor",
-        "ParallelStage"
+        "EnergyCapable"
       ],
-      "supported_profiles": [
-        "OperationProfile",
-        "AssemblyProfile",
-        "ConveyorizedWasherProfile",
-        "ConveyorizedCuringProfile",
-        "ParallelStageProfile"
-      ],
-      "max_relative_decrease": 0.10,
+      "supported_profiles": [],
+      "max_relative_decrease": 0.1,
       "parameter_mapping": [
-        "working_power",
-        "waiting_power",
-        "transition_consumption",
-        "power"
+        "WorkingPower",
+        "WaitingPower",
+        "TransitionEnergyPerEvent"
       ],
       "hard_constraints": [
         "The decrease is capped at 10% relative to the current baseline value.",
@@ -373,7 +307,6 @@
         "implementing energy-saving modes"
       ]
     },
-
     "washer_sub_batch_release": {
       "enabled": true,
       "scope": "washer_control_policy",
@@ -382,11 +315,9 @@
         "OP20"
       ],
       "allowed_target_types": [
-        "Conveyor"
+        "TransportCapable"
       ],
-      "supported_profiles": [
-        "ConveyorizedWasherProfile"
-      ],
+      "supported_profiles": [],
       "decision_variables": [
         "buffer_capacity",
         "reorder_point",
@@ -405,7 +336,6 @@
       ]
     }
   },
-
   "target_overrides": {
     "C1": {
       "special_roles": [
@@ -418,7 +348,6 @@
         "C1 has no modeled failure or energy profile and should only expose transport-speed improvement."
       ]
     },
-
     "OP20": {
       "special_roles": [
         "washer",
@@ -432,7 +361,6 @@
         "washer_sub_batch_release"
       ]
     },
-
     "OP120": {
       "special_roles": [
         "curing_conveyor"
@@ -444,7 +372,6 @@
         "decrease_power_level"
       ]
     },
-
     "PG70": {
       "special_roles": [
         "press_parallel_stage"
@@ -457,7 +384,6 @@
         "add_parallel_operation"
       ]
     },
-
     "StoreFGI": {
       "special_roles": [
         "finished_goods_inventory"
@@ -466,7 +392,6 @@
         "increase_buffer_capacity"
       ]
     },
-
     "OP100": {
       "special_roles": [
         "measuring_station",
@@ -477,7 +402,6 @@
       ]
     }
   },
-
   "notes_for_compiler": {
     "compile_actions_from_profile_and_parameter_facts": true,
     "treat_parallel_stage_as_first_class_target": true,

@@ -3,160 +3,48 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from rdflib import Graph, Literal, URIRef
+from rdflib import Graph, Literal, Namespace, URIRef
 from rdflib.namespace import RDF
 
 
-KG = "http://example.org/kg#"
+KG = Namespace("http://example.org/kg#")
 
 
-# ---------------------------------------------------------------------
-# Data views
-# ---------------------------------------------------------------------
+MODEL_EDGES = (
+    KG.hasEnergyModel,
+    KG.hasProcessBehaviorModel,
+    KG.hasTransportBehaviorModel,
+    KG.hasReliabilityModel,
+    KG.hasInventoryModel,
+)
 
+CHILD_MODEL_EDGES = (
+    KG.hasProcessingTimeModel,
+    KG.hasSetupTimeModel,
+)
 
-@dataclass(slots=True)
-class ParameterFactView:
-    name: str
-    value: Optional[float]
-    unit: str = ""
-    locked_in_graph: bool = False
-    locked_by_rule: bool = False
-    source_of_truth: str = ""
-
-    @property
-    def is_locked(self) -> bool:
-        return self.locked_in_graph or self.locked_by_rule
-
-
-@dataclass(slots=True)
-class TargetView:
-    object_id: str
-    rdf_types: List[str]
-    effective_types: List[str]
-    capability_profiles: List[str]
-    is_machine_like: bool
-    parameters: Dict[str, ParameterFactView] = field(default_factory=dict)
-    members: List[str] = field(default_factory=list)
-
-    @property
-    def primary_type(self) -> str:
-        preferred_order = [
-            "ParallelStage",
-            "FinishedGoodsInventory",
-            "Buffer",
-            "Assembly",
-            "Operation",
-            "Conveyor",
-            "DemandNode",
-            "Source",
-            "Sink",
-            "Store",
-            "ParallelGroup",
-            "Timetable",
-            "ScheduleEntry",
-        ]
-        type_set = set(self.effective_types)
-        for t in preferred_order:
-            if t in type_set:
-                return t
-        return self.effective_types[0] if self.effective_types else "Unknown"
-
-    def has_profile(self, profile: str) -> bool:
-        return profile in self.capability_profiles
-
-    def has_parameter(self, parameter_name: str) -> bool:
-        return parameter_name in self.parameters
-
-    def parameter_is_locked(self, parameter_name: str) -> bool:
-        fact = self.parameters.get(parameter_name)
-        return bool(fact and fact.is_locked)
-
-
-@dataclass(slots=True)
-class StageScopeRule:
-    stage_id: str
-    stage_type: str
-    members: List[str]
-    must_apply_to_all_members: bool
-    allowed_stage_level_actions: List[str]
-    disallowed_member_isolated_actions: List[str]
-    reason: str = ""
-
-
-@dataclass(slots=True)
-class ActionRule:
-    action_type: str
-    enabled: bool
-    scope: str
-    allowed_target_types: List[str]
-    allowed_targets: List[str]
-    supported_profiles: List[str]
-    parameter_mapping: List[str]
-    max_relative_increase: Optional[float]
-    max_relative_decrease: Optional[float]
-    decision_variables: List[str]
-    compiler_support: str
-    hard_constraints: List[str]
-    examples: List[str]
-    objective_hints: List[str]
-    implementation_contract: Dict[str, Any]
-
-
-@dataclass(slots=True)
-class CompiledAction:
-    action_id: str
-    action_type: str
-    target: str
-    target_type: str
-    parameter: Optional[str]
-    value_domain: Dict[str, Any]
-    expanded_targets: List[str]
-    preconditions: List[str]
-    hard_constraints: List[str]
-    repair_hints: List[str]
-    rationale: List[str]
-    implementation_contract: Dict[str, Any] = field(default_factory=dict)
-
-    def as_dict(self) -> Dict[str, Any]:
-        return {
-            "action_id": self.action_id,
-            "action_type": self.action_type,
-            "target": self.target,
-            "target_type": self.target_type,
-            "parameter": self.parameter,
-            "value_domain": self.value_domain,
-            "expanded_targets": self.expanded_targets,
-            "preconditions": self.preconditions,
-            "hard_constraints": self.hard_constraints,
-            "repair_hints": self.repair_hints,
-            "rationale": self.rationale,
-            "implementation_contract": self.implementation_contract,
-        }
-
-
-# ---------------------------------------------------------------------
-# Compiler
-# ---------------------------------------------------------------------
+CAPABILITY_BY_MODEL_EDGE = {
+    KG.hasEnergyModel: "EnergyCapable",
+    KG.hasProcessBehaviorModel: "ProcessCapable",
+    KG.hasTransportBehaviorModel: "TransportCapable",
+    KG.hasReliabilityModel: "ReliabilityCapable",
+    KG.hasInventoryModel: "StorageCapable",
+}
 
 
 class ActionSpaceCompiler:
     """
-    Canonical KG action compiler for rules schema_version == 2.0.
+    Ontology-v2 action-space compiler.
 
-    Inputs:
-      - RDF graph generated from ScenarioIR
-      - ontology path (currently validated for existence; semantic enforcement can expand later)
-      - rules path (must follow canonical v2.0 schema)
-
-    Core principles:
-      1. Graph + rules are the source of truth.
-      2. Candidate actions must be executable parameter-level or implementation-contracted actions.
-      3. Policy slogans without implementation contract are skipped.
+    Boundary:
+    - source code is stable
+    - input graph is generated per run
+    - action_space.json is generated per run
+    - no scenario-specific object names
+    - no ontology-v1 fallback
     """
 
     def __init__(
@@ -172,722 +60,619 @@ class ActionSpaceCompiler:
         self.rules_path = Path(rules_path).resolve()
         self.strict = strict
 
-        self.project_root = Path(__file__).resolve().parents[1]
+        self._assert_exists(self.data_graph_path, "data_graph_path")
+        self._assert_exists(self.ontology_path, "ontology_path")
+        self._assert_exists(self.rules_path, "rules_path")
+
         self.output_path = (
             Path(output_path).resolve()
             if output_path is not None
             else self._default_output_path()
         )
 
-        self._validate_input_paths()
-
         self.graph = Graph()
         self.graph.parse(str(self.data_graph_path), format="turtle")
 
-        self.rules_payload = self._load_rules_file()
-        self._validate_rules_schema(self.rules_payload)
+        self.rules_payload = self._load_rules()
+        self._validate_rules()
 
-        self.stage_scope_rules = self._parse_stage_scope_rules(self.rules_payload)
-        self.rule_parameter_locks = self._parse_parameter_locks(self.rules_payload)
-        self.target_overrides = self._parse_target_overrides(self.rules_payload)
-        self.notes_for_compiler = dict(self.rules_payload.get("notes_for_compiler", {}))
-        self.rules = self._parse_action_rules(self.rules_payload)
+        self.action_rules = self.rules_payload["action_rules"]
+        self.stage_rules = self.rules_payload.get("scope_rules", {}).get("stage_scope_rules", {})
+        self.parameter_locks = self.rules_payload.get("parameter_locks", {})
+        self.notes = self.rules_payload.get("notes_for_compiler", {})
 
-        self.targets = self._extract_targets_from_graph()
-        self.member_to_stage = self._build_member_to_stage_map()
+        self.resources = self._resource_index()
+        self.targets = self._extract_targets()
+        self.member_to_stage = self._member_to_stage_index()
 
-        self._compiled_actions: Optional[List[CompiledAction]] = None
-        self._skipped_action_rules: Dict[str, str] = {}
+        self._compiled: Optional[List[Dict[str, Any]]] = None
+        self._skipped_rules: Dict[str, str] = {}
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    def compile(self) -> List[CompiledAction]:
-        if self._compiled_actions is not None:
-            return self._compiled_actions
 
-        actions: List[CompiledAction] = []
+    def compile(self) -> List[Dict[str, Any]]:
+        if self._compiled is not None:
+            return self._compiled
 
-        for rule in self.rules:
-            if not rule.enabled:
-                self._skipped_action_rules[rule.action_type] = "disabled"
+        actions: List[Dict[str, Any]] = []
+
+        for action_type, rule in sorted(self.action_rules.items()):
+            if not rule.get("enabled", True):
+                self._skipped_rules[action_type] = "disabled"
                 continue
 
-            if not self._rule_is_supported(rule):
+            if not self._rule_supported(action_type, rule):
                 continue
 
-            matched_targets = self._select_targets_for_rule(rule)
-            for target in matched_targets:
-                compiled = self._compile_rule_for_target(rule, target)
-                actions.extend(compiled)
+            for target in self._matching_targets(action_type, rule):
+                actions.extend(self._compile_for_target(action_type, rule, target))
 
-        self._compiled_actions = self._deduplicate_actions(actions)
-        return self._compiled_actions
+        self._compiled = self._dedupe(actions)
+        return self._compiled
 
     def compile_as_dicts(self) -> List[Dict[str, Any]]:
-        return [a.as_dict() for a in self.compile()]
+        return self.compile()
 
     def summarize(self) -> Dict[str, Any]:
         actions = self.compile()
-
-        action_type_counts = Counter(a.action_type for a in actions)
-        target_counts = Counter(a.target for a in actions)
-
-        parallel_stages = {
-            stage_id: list(rule.members)
-            for stage_id, rule in sorted(self.stage_scope_rules.items(), key=lambda kv: kv[0])
-        }
 
         return {
             "data_graph_path": str(self.data_graph_path),
             "ontology_path": str(self.ontology_path),
             "rules_path": str(self.rules_path),
+            "target_count": len(self.targets),
             "total_actions": len(actions),
-            "action_types": dict(sorted(action_type_counts.items(), key=lambda kv: kv[0])),
-            "targets": dict(sorted(target_counts.items(), key=lambda kv: kv[0])),
-            "parallel_stages": parallel_stages,
-            "skipped_action_rules": dict(sorted(self._skipped_action_rules.items(), key=lambda kv: kv[0])),
+            "action_types": dict(sorted(Counter(a["action_type"] for a in actions).items())),
+            "targets": dict(sorted(Counter(a["target"] for a in actions).items())),
+            "parallel_stages": {
+                stage_id: list(rule.get("members", []))
+                for stage_id, rule in sorted(self.stage_rules.items())
+            },
+            "skipped_action_rules": dict(sorted(self._skipped_rules.items())),
         }
 
     def save_json(self, output_path: Optional[str | Path] = None) -> str:
-        target = Path(output_path).resolve() if output_path is not None else self.output_path
+        target = Path(output_path).resolve() if output_path else self.output_path
         target.parent.mkdir(parents=True, exist_ok=True)
 
         payload = {
             "summary": self.summarize(),
-            "actions": self.compile_as_dicts(),
+            "actions": self.compile(),
         }
 
-        target.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        target.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         return str(target)
 
     # ------------------------------------------------------------------
-    # Init helpers
+    # Target extraction
     # ------------------------------------------------------------------
-    def _default_output_path(self) -> Path:
-        rules_stem = self.rules_path.stem
-        if rules_stem.endswith("_rules"):
-            name = rules_stem[:-6] + "_action_space.json"
-        else:
-            name = rules_stem + "_action_space.json"
-        return (self.project_root / "models" / name).resolve()
 
-    def _validate_input_paths(self) -> None:
-        for p, label in [
-            (self.data_graph_path, "data_graph_path"),
-            (self.ontology_path, "ontology_path"),
-            (self.rules_path, "rules_path"),
-        ]:
-            if not p.exists():
-                raise FileNotFoundError(f"Missing {label}: {p}")
+    def _extract_targets(self) -> Dict[str, Dict[str, Any]]:
+        targets: Dict[str, Dict[str, Any]] = {}
 
-    def _load_rules_file(self) -> Dict[str, Any]:
-        try:
-            payload = json.loads(self.rules_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Invalid JSON in rules file: {self.rules_path}") from exc
+        for stage in self.graph.subjects(RDF.type, KG.ProcessStage):
+            target = self._stage_target(stage)
+            targets[target["object_id"]] = target
 
-        if not isinstance(payload, dict):
-            raise TypeError("Rules file root must be a JSON object.")
-        return payload
+        stage_members = {
+            member
+            for target in targets.values()
+            for member in target["members"]
+        }
 
-    def _validate_rules_schema(self, payload: Dict[str, Any]) -> None:
-        schema_version = str(payload.get("schema_version", "")).strip()
-        if schema_version != "2.0":
-            raise ValueError(
-                f"Unsupported rules schema_version '{schema_version}'. "
-                f"This compiler only accepts canonical schema_version '2.0'."
-            )
+        for resource in self.graph.subjects(RDF.type, KG.Resource):
+            object_id = self._object_id(resource)
 
-        action_rules = payload.get("action_rules")
-        if not isinstance(action_rules, dict):
-            raise TypeError(
-                "Canonical rules file must contain 'action_rules' as a JSON object (dict)."
-            )
-
-    # ------------------------------------------------------------------
-    # Rules parsing
-    # ------------------------------------------------------------------
-    def _parse_stage_scope_rules(self, payload: Dict[str, Any]) -> Dict[str, StageScopeRule]:
-        out: Dict[str, StageScopeRule] = {}
-
-        scope_rules = payload.get("scope_rules", {})
-        stage_scope_rules = scope_rules.get("stage_scope_rules", {})
-
-        if not isinstance(stage_scope_rules, dict):
-            raise TypeError("'scope_rules.stage_scope_rules' must be a dict.")
-
-        for stage_id, item in stage_scope_rules.items():
-            if not isinstance(item, dict):
-                raise TypeError(f"Stage scope rule '{stage_id}' must be a JSON object.")
-
-            out[str(stage_id)] = StageScopeRule(
-                stage_id=str(stage_id),
-                stage_type=str(item.get("stage_type", "ParallelStage")),
-                members=[str(x) for x in item.get("members", [])],
-                must_apply_to_all_members=bool(item.get("must_apply_to_all_members", False)),
-                allowed_stage_level_actions=[str(x) for x in item.get("allowed_stage_level_actions", [])],
-                disallowed_member_isolated_actions=[str(x) for x in item.get("disallowed_member_isolated_actions", [])],
-                reason=str(item.get("reason", "")),
-            )
-
-        return out
-
-    def _parse_parameter_locks(self, payload: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-        raw = payload.get("parameter_locks", {})
-        if not isinstance(raw, dict):
-            raise TypeError("'parameter_locks' must be a dict.")
-        return raw
-
-    def _parse_target_overrides(self, payload: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-        raw = payload.get("target_overrides", {})
-        if not isinstance(raw, dict):
-            raise TypeError("'target_overrides' must be a dict.")
-        return raw
-
-    def _parse_action_rules(self, payload: Dict[str, Any]) -> List[ActionRule]:
-        raw_rules = payload["action_rules"]
-        parsed: List[ActionRule] = []
-
-        for action_type, item in raw_rules.items():
-            if not isinstance(item, dict):
-                raise TypeError(f"Action rule '{action_type}' must be a JSON object.")
-
-            parsed.append(
-                ActionRule(
-                    action_type=str(action_type),
-                    enabled=bool(item.get("enabled", True)),
-                    scope=str(item.get("scope", "")),
-                    allowed_target_types=[str(x) for x in item.get("allowed_target_types", [])],
-                    allowed_targets=[str(x) for x in item.get("allowed_targets", [])],
-                    supported_profiles=[str(x) for x in item.get("supported_profiles", [])],
-                    parameter_mapping=[str(x) for x in item.get("parameter_mapping", [])],
-                    max_relative_increase=self._safe_float(item.get("max_relative_increase"), None),
-                    max_relative_decrease=self._safe_float(item.get("max_relative_decrease"), None),
-                    decision_variables=[str(x) for x in item.get("decision_variables", [])],
-                    compiler_support=str(item.get("compiler_support", "")).strip(),
-                    hard_constraints=[str(x) for x in item.get("hard_constraints", [])],
-                    examples=[str(x) for x in item.get("examples", [])],
-                    objective_hints=[str(x) for x in item.get("objective_hints", [])],
-                    implementation_contract=dict(item.get("implementation_contract", {}) or {}),
-                )
-            )
-
-        parsed.sort(key=lambda r: r.action_type)
-        return parsed
-
-    # ------------------------------------------------------------------
-    # Graph extraction
-    # ------------------------------------------------------------------
-    def _extract_targets_from_graph(self) -> Dict[str, TargetView]:
-        targets: Dict[str, TargetView] = {}
-
-        for node in self._all_subject_nodes():
-            object_id = self._object_name(node)
-            rdf_types = self._rdf_types(node)
-
-            # skip internal helper nodes
-            if not object_id:
-                continue
-            if "ParameterFact" in rdf_types:
-                continue
-            if "ScheduleEntry" in rdf_types:
-                continue
-            if "DemandPolicy" in rdf_types:
-                continue
-            if "SourceOfTruth" in rdf_types:
+            if object_id in stage_members:
                 continue
 
-            capability_profiles = self._capability_profiles(node)
-            is_machine_like = self._literal_bool(
-                self._get_first_literal(node, "isMachineLike"),
-                False,
-            )
+            target = self._resource_target(resource)
+            targets[target["object_id"]] = target
 
-            params = self._parameter_facts(node, object_id)
-            members = self._members(node)
+        return dict(sorted(targets.items()))
 
-            effective_types = list(rdf_types)
+    def _stage_target(self, stage: URIRef) -> Dict[str, Any]:
+        object_id = self._object_id(stage)
 
-            # Alias ParallelGroup + ParallelStageProfile -> ParallelStage
-            if "ParallelGroup" in rdf_types and "ParallelStageProfile" in capability_profiles:
-                if "ParallelStage" not in effective_types:
-                    effective_types.append("ParallelStage")
+        members = [
+            self._object_id(member)
+            for member in self.graph.objects(stage, KG.hasStageMember)
+            if isinstance(member, URIRef)
+        ]
 
-            # FGI is also a store-like object semantically
-            if "FinishedGoodsInventory" in rdf_types and "Store" not in effective_types:
-                effective_types.append("Store")
+        types = {"ProcessStage"}
 
-            targets[object_id] = TargetView(
-                object_id=object_id,
-                rdf_types=sorted(set(rdf_types)),
-                effective_types=sorted(set(effective_types)),
-                capability_profiles=sorted(set(capability_profiles)),
-                is_machine_like=is_machine_like,
-                parameters=params,
-                members=members,
-            )
-
-        return targets
-
-    def _all_subject_nodes(self) -> List[URIRef]:
-        subjects = set()
-        for s, _, _ in self.graph:
-            if isinstance(s, URIRef):
-                subjects.add(s)
-        return sorted(subjects, key=lambda x: self._local_name(x))
-
-    def _rdf_types(self, node: URIRef) -> List[str]:
-        return sorted(
-            {
-                self._local_name(obj)
-                for obj in self.graph.objects(node, RDF.type)
-                if isinstance(obj, URIRef)
-            }
-        )
-
-    def _capability_profiles(self, node: URIRef) -> List[str]:
-        return sorted(
-            {
-                self._local_name(obj)
-                for obj in self.graph.objects(node, self._pred("hasCapabilityProfile"))
-                if isinstance(obj, URIRef)
-            }
-        )
-
-    def _parameter_facts(self, node: URIRef, object_id: str) -> Dict[str, ParameterFactView]:
-        out: Dict[str, ParameterFactView] = {}
-        locked_by_rule_set = set(
-            self.rule_parameter_locks.get(object_id, {}).get("locked_parameters", [])
-        )
-
-        for fact in self.graph.objects(node, self._pred("hasParameterFact")):
-            if not isinstance(fact, URIRef):
-                continue
-
-            pname = self._literal_str(self._get_first_literal(fact, "parameterName"))
-            if not pname:
-                continue
-
-            pvalue = self._get_first_literal(fact, "parameterValue")
-            unit = self._literal_str(self._get_first_literal(fact, "parameterUnit"))
-            locked_in_graph = self._literal_bool(self._get_first_literal(fact, "isLocked"), False)
-            source_obj = self._get_first_object(fact, "hasSourceOfTruth")
-
-            out[pname] = ParameterFactView(
-                name=pname,
-                value=self._safe_float(pvalue, None),
-                unit=unit,
-                locked_in_graph=locked_in_graph,
-                locked_by_rule=(pname in locked_by_rule_set),
-                source_of_truth=self._local_name(source_obj) if source_obj is not None else "",
-            )
-
-        return out
-
-    def _members(self, node: URIRef) -> List[str]:
-        members = []
-        for obj in self.graph.objects(node, self._pred("hasMember")):
+        for obj in self.graph.objects(stage, KG.hasStageStructureType):
             if isinstance(obj, URIRef):
-                members.append(self._object_name(obj))
-        return sorted(set(members))
+                types.add(self._local(obj))
 
-    def _build_member_to_stage_map(self) -> Dict[str, str]:
-        out: Dict[str, str] = {}
-        for stage_id, stage_rule in self.stage_scope_rules.items():
-            for member in stage_rule.members:
-                out[member] = stage_id
+        for obj in self.graph.objects(stage, KG.hasStageProcessType):
+            if isinstance(obj, URIRef):
+                types.add(self._local(obj))
+
+        for member_id in members:
+            resource = self.resources.get(member_id)
+            if resource is not None:
+                types.update(self._resource_capabilities(resource))
+
+        return {
+            "object_id": object_id,
+            "types": sorted(types),
+            "members": sorted(set(members)),
+            "parameters": {},
+        }
+
+    def _resource_target(self, resource: URIRef) -> Dict[str, Any]:
+        object_id = self._object_id(resource)
+        types = {"Resource"}
+
+        flow_node = self._first_object(resource, KG.realizesFlowNode)
+        if flow_node is not None:
+            for rdf_type in self.graph.objects(flow_node, RDF.type):
+                if isinstance(rdf_type, URIRef):
+                    types.add(self._local(rdf_type))
+
+        types.update(self._resource_capabilities(resource))
+
+        return {
+            "object_id": object_id,
+            "types": sorted(types),
+            "members": [],
+            "parameters": self._resource_parameters(resource, object_id),
+        }
+
+    def _resource_capabilities(self, resource: URIRef) -> set[str]:
+        out: set[str] = set()
+
+        for edge, capability in CAPABILITY_BY_MODEL_EDGE.items():
+            if self._first_object(resource, edge) is not None:
+                out.add(capability)
+
         return out
 
-    # ------------------------------------------------------------------
-    # Rule gating
-    # ------------------------------------------------------------------
-    def _rule_is_supported(self, rule: ActionRule) -> bool:
-        """
-        Skip unsupported action semantics early.
-        """
-        support = rule.compiler_support.strip()
+    def _resource_index(self) -> Dict[str, URIRef]:
+        return {
+            self._object_id(resource): resource
+            for resource in self.graph.subjects(RDF.type, KG.Resource)
+            if isinstance(resource, URIRef)
+        }
 
-        if not support:
-            return True
-
-        if support in {"parameter_fact_action", "parameter_action"}:
-            return True
-
-        # Policy / compound actions need explicit implementation contract.
-        if support in {"compound_policy_action", "topology_extension_action"}:
-            if rule.implementation_contract:
-                return True
-
-            self._skipped_action_rules[rule.action_type] = (
-                f"unsupported compiler_support '{support}' without implementation_contract"
-            )
-            return False
-
-        self._skipped_action_rules[rule.action_type] = f"unsupported compiler_support '{support}'"
-        return False
-
-    def _select_targets_for_rule(self, rule: ActionRule) -> List[TargetView]:
-        matched: List[TargetView] = []
+    def _member_to_stage_index(self) -> Dict[str, str]:
+        out: Dict[str, str] = {}
 
         for target in self.targets.values():
-            if not self._target_matches_rule(rule, target):
+            if "ProcessStage" not in target["types"]:
                 continue
-            matched.append(target)
+            for member in target["members"]:
+                out[member] = target["object_id"]
 
-        matched.sort(key=lambda t: t.object_id)
-        return matched
+        for stage_id, rule in self.stage_rules.items():
+            for member in rule.get("members", []):
+                out[str(member)] = str(stage_id)
 
-    def _target_matches_rule(self, rule: ActionRule, target: TargetView) -> bool:
-        # explicit target allowlist
-        if rule.allowed_targets:
-            if target.object_id not in rule.allowed_targets:
+        return out
+
+    # ------------------------------------------------------------------
+    # Parameter extraction
+    # ------------------------------------------------------------------
+
+    def _resource_parameters(self, resource: URIRef, object_id: str) -> Dict[str, Dict[str, Any]]:
+        params: Dict[str, Dict[str, Any]] = {}
+
+        for edge in MODEL_EDGES:
+            for model in self.graph.objects(resource, edge):
+                if isinstance(model, URIRef):
+                    params.update(self._model_parameters(model, object_id))
+
+        return params
+
+    def _model_parameters(self, model: URIRef, object_id: str) -> Dict[str, Dict[str, Any]]:
+        params: Dict[str, Dict[str, Any]] = {}
+
+        for fact in self.graph.objects(model, KG.hasParameterFact):
+            if isinstance(fact, URIRef):
+                param = self._parameter_fact(fact, object_id)
+                if param is not None:
+                    params[param["name"]] = param
+
+        for edge in CHILD_MODEL_EDGES:
+            for child in self.graph.objects(model, edge):
+                if isinstance(child, URIRef):
+                    params.update(self._model_parameters(child, object_id))
+
+        return params
+
+    def _parameter_fact(self, fact: URIRef, object_id: str) -> Optional[Dict[str, Any]]:
+        parameter_type = self._first_object(fact, KG.hasParameterType)
+        name = self._local(parameter_type)
+
+        if not name:
+            return None
+
+        value = (
+            self._first_literal(fact, KG.hasNumericValue)
+            or self._first_literal(fact, KG.hasBooleanValue)
+            or self._first_literal(fact, KG.hasStringValue)
+        )
+
+        locked_parameters = set(
+            self.parameter_locks.get(object_id, {}).get("locked_parameters", [])
+        )
+
+        source = self._first_object(fact, KG.hasSourceOfTruth)
+
+        return {
+            "name": name,
+            "value": self._to_float(value),
+            "unit": self._literal_str(self._first_literal(fact, KG.hasParameterUnit)),
+            "locked": self._to_bool(self._first_literal(fact, KG.isLocked)) or name in locked_parameters,
+            "source_of_truth": self._local(source),
+        }
+
+    # ------------------------------------------------------------------
+    # Rule matching
+    # ------------------------------------------------------------------
+
+    def _matching_targets(self, action_type: str, rule: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [
+            target
+            for target in self.targets.values()
+            if self._target_matches(action_type, rule, target)
+        ]
+
+    def _target_matches(self, action_type: str, rule: Dict[str, Any], target: Dict[str, Any]) -> bool:
+        if rule.get("allowed_targets"):
+            if target["object_id"] not in set(rule["allowed_targets"]):
                 return False
 
-        # target type filter
-        if rule.allowed_target_types:
-            target_types = set(target.effective_types)
-            if not any(t in target_types for t in rule.allowed_target_types):
+        if rule.get("allowed_target_types"):
+            if not set(rule["allowed_target_types"]) & set(target["types"]):
                 return False
 
-        # profile filter
-        if rule.supported_profiles:
-            if not any(p in target.capability_profiles for p in rule.supported_profiles):
-                return False
-
-        # stage/member scope rule enforcement
-        stage_rule = self.stage_scope_rules.get(target.object_id)
+        stage_rule = self.stage_rules.get(target["object_id"])
         if stage_rule is not None:
-            if rule.action_type not in stage_rule.allowed_stage_level_actions:
+            allowed = set(stage_rule.get("allowed_stage_level_actions", []))
+            if action_type not in allowed:
                 return False
 
-        parent_stage_id = self.member_to_stage.get(target.object_id)
-        if parent_stage_id is not None:
-            parent_stage_rule = self.stage_scope_rules[parent_stage_id]
-            if rule.action_type in parent_stage_rule.disallowed_member_isolated_actions:
-                if self.notes_for_compiler.get(
-                    "disallow_member_isolated_actions_when_stage_scope_rule_exists",
-                    True,
-                ):
+        parent_stage = self.member_to_stage.get(target["object_id"])
+        if parent_stage is not None:
+            parent_rule = self.stage_rules.get(parent_stage, {})
+            disallowed = set(parent_rule.get("disallowed_member_isolated_actions", []))
+            if action_type in disallowed:
+                if self.notes.get("disallow_member_isolated_actions_when_stage_scope_rule_exists", True):
                     return False
-
-        # target override: if preferred_actions exists and special role says only expose subset,
-        # we treat it as a soft allowlist only for clearly restricted cases.
-        override = self.target_overrides.get(target.object_id, {})
-        preferred_actions = override.get("preferred_actions", [])
-        special_roles = override.get("special_roles", [])
-
-        if preferred_actions and "passive_transport_conveyor" in special_roles:
-            if rule.action_type not in preferred_actions:
-                return False
 
         return True
 
-    # ------------------------------------------------------------------
-    # Compilation
-    # ------------------------------------------------------------------
-    def _compile_rule_for_target(self, rule: ActionRule, target: TargetView) -> List[CompiledAction]:
-        # parameter-based actions
-        if rule.parameter_mapping:
-            return self._compile_parameter_based_actions(rule, target)
+    def _rule_supported(self, action_type: str, rule: Dict[str, Any]) -> bool:
+        support = str(rule.get("compiler_support", "")).strip()
 
-        # decision-variable / policy actions
-        if rule.decision_variables:
-            action = self._compile_decision_variable_action(rule, target)
-            return [action] if action is not None else []
+        if not support or support in {"parameter_action", "parameter_fact_action"}:
+            return True
 
-        # nothing concrete to compile
-        self._skipped_action_rules.setdefault(
-            rule.action_type,
-            "no parameter_mapping or decision_variables available for compilation",
+        if support in {"compound_policy_action", "topology_extension_action"}:
+            if rule.get("implementation_contract"):
+                return True
+            self._skipped_rules[action_type] = f"unsupported compiler_support '{support}' without implementation_contract"
+            return False
+
+        self._skipped_rules[action_type] = f"unsupported compiler_support '{support}'"
+        return False
+
+    # ------------------------------------------------------------------
+    # Action compilation
+    # ------------------------------------------------------------------
+
+    def _compile_for_target(
+        self,
+        action_type: str,
+        rule: Dict[str, Any],
+        target: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        if rule.get("parameter_mapping"):
+            return self._compile_parameter_actions(action_type, rule, target)
+
+        if rule.get("decision_variables"):
+            action = self._compile_decision_action(action_type, rule, target)
+            return [action] if action else []
+
+        self._skipped_rules.setdefault(
+            action_type,
+            "no parameter_mapping or decision_variables",
         )
         return []
 
-    def _compile_parameter_based_actions(self, rule: ActionRule, target: TargetView) -> List[CompiledAction]:
-        actions: List[CompiledAction] = []
+    def _compile_parameter_actions(
+        self,
+        action_type: str,
+        rule: Dict[str, Any],
+        target: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        actions: List[Dict[str, Any]] = []
 
-        for parameter_name in rule.parameter_mapping:
-            resolution = self._resolve_parameter_for_target(target, parameter_name)
+        for parameter in rule.get("parameter_mapping", []):
+            resolution = self._resolve_parameter(target, parameter)
 
             if resolution is None:
                 continue
 
-            mode = resolution["mode"]
-            expanded_targets = resolution["expanded_targets"]
             fact = resolution["fact"]
 
-            if fact is not None and fact.is_locked:
+            if fact["locked"]:
                 continue
 
-            value_domain = self._build_value_domain(rule, target, parameter_name, fact)
-
-            hard_constraints = list(rule.hard_constraints)
-            rationale = list(rule.examples)
-            repair_hints = list(rule.objective_hints)
-
-            if mode == "stage_member_parameter":
-                default_constraint = (
-                    "For ParallelStage targets, all member machines must be changed consistently."
-                )
-                if default_constraint not in hard_constraints:
-                    hard_constraints.append(default_constraint)
-
-            action = CompiledAction(
-                action_id=self._build_action_id(rule.action_type, target.object_id, parameter_name),
-                action_type=rule.action_type,
-                target=target.object_id,
-                target_type=target.primary_type,
-                parameter=parameter_name,
-                value_domain=value_domain,
-                expanded_targets=expanded_targets,
-                preconditions=[],
-                hard_constraints=hard_constraints,
-                repair_hints=repair_hints,
-                rationale=rationale,
-                implementation_contract=dict(rule.implementation_contract),
+            actions.append(
+                {
+                    "action_id": f"{action_type}__{target['object_id']}__{parameter}",
+                    "action_type": action_type,
+                    "target": target["object_id"],
+                    "target_type": self._primary_type(target),
+                    "parameter": parameter,
+                    "value_domain": self._value_domain(rule, parameter, fact),
+                    "expanded_targets": resolution["expanded_targets"],
+                    "preconditions": [],
+                    "hard_constraints": self._hard_constraints(rule, resolution),
+                    "repair_hints": list(rule.get("objective_hints", [])),
+                    "rationale": list(rule.get("examples", [])),
+                    "implementation_contract": dict(rule.get("implementation_contract", {}) or {}),
+                }
             )
-            actions.append(action)
 
         return actions
 
-    def _compile_decision_variable_action(self, rule: ActionRule, target: TargetView) -> Optional[CompiledAction]:
-        # Engineering rule:
-        # decision-variable actions are only allowed with explicit implementation contract.
-        if not rule.implementation_contract:
+    def _compile_decision_action(
+        self,
+        action_type: str,
+        rule: Dict[str, Any],
+        target: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        contract = dict(rule.get("implementation_contract", {}) or {})
+
+        if not contract:
             return None
 
-        value_domain = {
-            "type": "compound_decision",
-            "decision_variables": list(rule.decision_variables),
+        return {
+            "action_id": f"{action_type}__{target['object_id']}__decision_bundle",
+            "action_type": action_type,
+            "target": target["object_id"],
+            "target_type": self._primary_type(target),
+            "parameter": "decision_bundle",
+            "value_domain": {
+                "type": "compound_decision",
+                "decision_variables": list(rule.get("decision_variables", [])),
+            },
+            "expanded_targets": list(target["members"]),
+            "preconditions": [],
+            "hard_constraints": list(rule.get("hard_constraints", [])),
+            "repair_hints": list(rule.get("objective_hints", [])),
+            "rationale": list(rule.get("examples", [])),
+            "implementation_contract": contract,
         }
 
-        action = CompiledAction(
-            action_id=self._build_action_id(rule.action_type, target.object_id, "decision_bundle"),
-            action_type=rule.action_type,
-            target=target.object_id,
-            target_type=target.primary_type,
-            parameter="decision_bundle",
-            value_domain=value_domain,
-            expanded_targets=list(target.members) if target.primary_type == "ParallelStage" else [],
-            preconditions=[],
-            hard_constraints=list(rule.hard_constraints),
-            repair_hints=list(rule.objective_hints),
-            rationale=list(rule.examples),
-            implementation_contract=dict(rule.implementation_contract),
-        )
-        return action
+    def _resolve_parameter(self, target: Dict[str, Any], parameter: str) -> Optional[Dict[str, Any]]:
+        direct = target["parameters"].get(parameter)
 
-    def _resolve_parameter_for_target(
-        self,
-        target: TargetView,
-        parameter_name: str,
-    ) -> Optional[Dict[str, Any]]:
-        """
-        Return one of:
-          - direct target parameter
-          - stage-level parameter on ParallelStage via member parameters
-        """
-        # direct parameter on the target itself
-        direct_fact = target.parameters.get(parameter_name)
-        if direct_fact is not None:
+        if direct is not None:
             return {
                 "mode": "direct",
+                "fact": direct,
                 "expanded_targets": [],
-                "fact": direct_fact,
             }
 
-        # stage-level: resolve via members if target is a stage and members all expose the parameter
-        if target.primary_type == "ParallelStage" and target.members:
-            member_facts: List[ParameterFactView] = []
+        if not target["members"]:
+            return None
 
-            for member_id in target.members:
-                member_target = self.targets.get(member_id)
-                if member_target is None:
-                    return None
-                fact = member_target.parameters.get(parameter_name)
-                if fact is None:
-                    return None
-                member_facts.append(fact)
+        member_facts = []
 
-            if not member_facts:
+        for member_id in target["members"]:
+            resource = self.resources.get(member_id)
+
+            if resource is None:
                 return None
 
-            # If any member fact is locked, the stage-level parameter should be treated as locked.
-            synthetic_fact = ParameterFactView(
-                name=parameter_name,
-                value=member_facts[0].value,
-                unit=member_facts[0].unit,
-                locked_in_graph=any(f.locked_in_graph for f in member_facts),
-                locked_by_rule=any(f.locked_by_rule for f in member_facts),
-                source_of_truth=member_facts[0].source_of_truth,
-            )
+            params = self._resource_parameters(resource, member_id)
+            fact = params.get(parameter)
 
-            return {
-                "mode": "stage_member_parameter",
-                "expanded_targets": list(target.members),
-                "fact": synthetic_fact,
-            }
+            if fact is None:
+                return None
 
-        return None
+            member_facts.append(fact)
 
-    def _build_value_domain(
-        self,
-        rule: ActionRule,
-        target: TargetView,
-        parameter_name: str,
-        fact: Optional[ParameterFactView],
-    ) -> Dict[str, Any]:
-        current_value = fact.value if fact is not None else None
+        if not member_facts:
+            return None
 
-        if rule.max_relative_increase is not None:
-            max_inc = float(rule.max_relative_increase)
+        return {
+            "mode": "stage_member_parameter",
+            "fact": {
+                "name": parameter,
+                "value": member_facts[0]["value"],
+                "unit": member_facts[0]["unit"],
+                "locked": any(f["locked"] for f in member_facts),
+                "source_of_truth": member_facts[0]["source_of_truth"],
+            },
+            "expanded_targets": list(target["members"]),
+        }
+
+    # ------------------------------------------------------------------
+    # Output helpers
+    # ------------------------------------------------------------------
+
+    def _value_domain(self, rule: Dict[str, Any], parameter: str, fact: Dict[str, Any]) -> Dict[str, Any]:
+        current_value = fact.get("value")
+
+        if rule.get("max_relative_increase") is not None:
+            max_delta = float(rule["max_relative_increase"])
             return {
                 "type": "relative_change",
                 "direction": "increase",
+                "current_value": current_value,
                 "min": 0.0,
-                "max": max_inc,
-                "suggested_values": self._relative_suggestions(max_inc),
+                "max": max_delta,
+                "suggested_values": self._relative_suggestions(max_delta),
             }
 
-        if rule.max_relative_decrease is not None:
-            max_dec = float(rule.max_relative_decrease)
+        if rule.get("max_relative_decrease") is not None:
+            max_delta = float(rule["max_relative_decrease"])
             return {
                 "type": "relative_change",
                 "direction": "decrease",
+                "current_value": current_value,
                 "min": 0.0,
-                "max": max_dec,
-                "suggested_values": self._relative_suggestions(max_dec),
+                "max": max_delta,
+                "suggested_values": self._relative_suggestions(max_delta),
             }
 
-        # Heuristics for integer structural parameters
-        if parameter_name == "capacity":
-            return self._capacity_value_domain(current_value)
+        if parameter == "StorageCapacity":
+            current = int(round(current_value or 1))
+            return {
+                "type": "integer_range",
+                "current_value": current,
+                "min": current + 1,
+                "max": current + max(5, math.ceil(current * 0.5)),
+                "suggested_values": [current + 1, current + 2, current + 5],
+            }
 
-        if parameter_name == "number_of_parallel_units":
-            return self._parallel_units_value_domain(current_value)
-
-        # Fallback: leave domain open but explicit
         return {
             "type": "unspecified",
             "current_value": current_value,
-            "notes": [
-                "No explicit numeric domain was specified in the canonical rules file."
-            ],
         }
 
-    def _capacity_value_domain(self, current_value: Optional[float]) -> Dict[str, Any]:
-        cur = int(round(current_value)) if current_value is not None else 1
-        cur = max(cur, 1)
+    def _hard_constraints(self, rule: Dict[str, Any], resolution: Dict[str, Any]) -> List[str]:
+        constraints = list(rule.get("hard_constraints", []))
 
-        if cur <= 5:
-            max_val = cur + 5
-            candidates = [cur + 1, cur + 2, cur + 3, cur + 5]
-        elif cur <= 20:
-            max_val = cur + max(10, int(math.ceil(cur * 0.5)))
-            candidates = [cur + 2, cur + 5, cur + 10]
-        else:
-            max_val = cur + max(20, int(math.ceil(cur * 0.25)))
-            candidates = [cur + 5, cur + 10, cur + 20]
+        if resolution["mode"] == "stage_member_parameter":
+            extra = "Stage-level parameter actions must be applied consistently to all expanded member resources."
+            if extra not in constraints:
+                constraints.append(extra)
 
-        candidates = sorted({x for x in candidates if x <= max_val})
-        return {
-            "type": "integer_range",
-            "min": cur + 1,
-            "max": max_val,
-            "suggested_values": candidates,
-        }
-
-    def _parallel_units_value_domain(self, current_value: Optional[float]) -> Dict[str, Any]:
-        cur = int(round(current_value)) if current_value is not None else 1
-        cur = max(cur, 1)
-
-        suggested = [cur + 1]
-        return {
-            "type": "integer_range",
-            "min": cur + 1,
-            "max": cur + 2,
-            "suggested_values": suggested,
-        }
+        return constraints
 
     def _relative_suggestions(self, max_delta: float) -> List[float]:
-        if max_delta <= 0:
-            return []
-        suggestions = sorted({
+        return sorted({
             round(max_delta * 0.25, 4),
             round(max_delta * 0.5, 4),
             round(max_delta, 4),
         })
-        return [x for x in suggestions if x > 0]
 
-    def _build_action_id(self, action_type: str, target: str, parameter: Optional[str]) -> str:
-        if parameter:
-            return f"{action_type}__{target}__{parameter}"
-        return f"{action_type}__{target}"
+    def _primary_type(self, target: Dict[str, Any]) -> str:
+        order = [
+            "ParallelStage",
+            "AtomicStage",
+            "OperationProcess",
+            "AssemblyProcess",
+            "TransportProcess",
+            "InventoryNode",
+            "EntryNode",
+            "ExitNode",
+            "DemandNode",
+            "ProcessStage",
+            "Resource",
+        ]
 
-    def _deduplicate_actions(self, actions: List[CompiledAction]) -> List[CompiledAction]:
-        out: Dict[str, CompiledAction] = {}
-        for action in actions:
-            out[action.action_id] = action
-        return [out[k] for k in sorted(out.keys())]
+        types = set(target["types"])
+
+        for item in order:
+            if item in types:
+                return item
+
+        return target["types"][0] if target["types"] else "Unknown"
+
+    def _dedupe(self, actions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        by_id = {action["action_id"]: action for action in actions}
+        return [by_id[key] for key in sorted(by_id)]
 
     # ------------------------------------------------------------------
-    # RDF helpers
+    # IO / RDF helpers
     # ------------------------------------------------------------------
-    def _pred(self, local: str) -> URIRef:
-        return URIRef(KG + local)
 
-    def _get_first_literal(self, subject: URIRef, predicate_local: str) -> Optional[Literal]:
-        for obj in self.graph.objects(subject, self._pred(predicate_local)):
-            if isinstance(obj, Literal):
-                return obj
-        return None
+    def _default_output_path(self) -> Path:
+        name = self.rules_path.stem
+        if name.endswith("_rules"):
+            name = name[:-6] + "_action_space"
+        else:
+            name = name + "_action_space"
 
-    def _get_first_object(self, subject: URIRef, predicate_local: str) -> Optional[URIRef]:
-        for obj in self.graph.objects(subject, self._pred(predicate_local)):
+        return (self.project_root / "models" / f"{name}.json").resolve()
+
+    @property
+    def project_root(self) -> Path:
+        return Path(__file__).resolve().parents[1]
+
+    def _load_rules(self) -> Dict[str, Any]:
+        return json.loads(self.rules_path.read_text(encoding="utf-8"))
+
+    def _validate_rules(self) -> None:
+        if str(self.rules_payload.get("schema_version", "")) != "2.0":
+            raise ValueError("Action rules must use schema_version '2.0'.")
+
+        if not isinstance(self.rules_payload.get("action_rules"), dict):
+            raise TypeError("Action rules file must contain object field 'action_rules'.")
+
+    def _assert_exists(self, path: Path, label: str) -> None:
+        if not path.exists():
+            raise FileNotFoundError(f"Missing {label}: {path}")
+
+    def _first_object(self, subject: URIRef, predicate: URIRef) -> Optional[URIRef]:
+        for obj in self.graph.objects(subject, predicate):
             if isinstance(obj, URIRef):
                 return obj
         return None
 
-    def _object_name(self, node: URIRef) -> str:
-        lit = self._get_first_literal(node, "objectName")
-        if lit is not None:
-            return str(lit)
-        return self._local_name(node)
+    def _first_literal(self, subject: URIRef, predicate: URIRef) -> Optional[Literal]:
+        for obj in self.graph.objects(subject, predicate):
+            if isinstance(obj, Literal):
+                return obj
+        return None
 
-    def _local_name(self, uri: Any) -> str:
-        if uri is None:
+    def _object_id(self, uri: URIRef) -> str:
+        name = self._local(uri)
+
+        for prefix in (
+            "Resource_",
+            "Stage_",
+            "Model_",
+            "Policy_",
+            "Fact_",
+            "Variant_",
+            "State_",
+        ):
+            if name.startswith(prefix):
+                return name[len(prefix):]
+
+        return name
+
+    def _local(self, value: Any) -> str:
+        if value is None:
             return ""
-        text = str(uri)
+
+        text = str(value)
+
         if "#" in text:
             return text.rsplit("#", 1)[-1]
+
         if "/" in text:
             return text.rsplit("/", 1)[-1]
+
         return text
 
     def _literal_str(self, value: Any) -> str:
-        if value is None:
-            return ""
-        if isinstance(value, Literal):
-            return str(value)
-        return str(value)
+        return "" if value is None else str(value)
 
-    def _safe_float(self, value: Any, default: Optional[float]) -> Optional[float]:
+    def _to_float(self, value: Any) -> Optional[float]:
         if value is None:
-            return default
+            return None
+
         try:
             return float(str(value))
         except Exception:
-            return default
+            return None
 
-    def _literal_bool(self, value: Any, default: bool = False) -> bool:
+    def _to_bool(self, value: Any) -> bool:
         if value is None:
-            return default
-        s = str(value).strip().lower()
-        if s in {"true", "1"}:
-            return True
-        if s in {"false", "0"}:
             return False
-        return default
+
+        text = str(value).strip().lower()
+        return text in {"true", "1", "yes", "y"}
