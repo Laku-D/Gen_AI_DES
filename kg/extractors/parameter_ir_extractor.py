@@ -1,27 +1,34 @@
 from __future__ import annotations
 
-from datetime import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
 from kg.schema.scenario_ir import (
-    IREdge,
+    IRDefectPolicy,
     IRDemandPolicy,
-    IRNode,
-    IRParallelGroup,
+    IREnergyModel,
+    IRFlowEdge,
+    IRFlowNode,
+    IRFulfillmentState,
+    IRInventoryModel,
     IRParameterFact,
+    IRProcessBehaviorModel,
+    IRProcessingTimeModel,
+    IRProcessStage,
+    IRProductVariant,
+    IRProductionCalendarPolicy,
+    IRReliabilityModel,
+    IRResource,
+    IRScheduleEntry,
+    IRSetupTimeModel,
     IRSourceRef,
-    IRTimetable,
-    IRTimetableEntry,
+    IRTransportBehaviorModel,
+    IRVariantFulfillmentState,
     ScenarioIR,
 )
 
-
-# ---------------------------------------------------------------------
-# Workbook schema
-# ---------------------------------------------------------------------
 
 REQUIRED_SHEETS = {
     "resources",
@@ -31,286 +38,115 @@ REQUIRED_SHEETS = {
     "demand_variants",
     "production_calendar",
     "defect_rules",
+    "parameter_locks",
 }
 
-OPTIONAL_SHEETS = {
-    "README",
-    "setup_times_matrix",
-    "setup_times_long",
-    "source_traceability",
-}
+SOURCE_SHEETS = REQUIRED_SHEETS | {"setup_times_long", "source_traceability", "schema_values"}
 
-VALID_SEMANTIC_TYPES = {
-    "Operation",
-    "Assembly",
-    "Conveyor",
-    "Buffer",
-    "Store",
-    "FinishedGoodsInventory",
-    "Source",
-    "Sink",
-    "DemandNode",
-    "ParallelGroup",
-    "Timetable",
-    "ScheduleEntry",
-    "Custom",
-}
-
-VALID_IR_RELATIONS = {
-    "feeds_into",
-    "side_input",
-    "fulfilled_from",
-    "applies_timetable_to",
-    "member_of_parallel_group",
-    "controls_demand_for",
-    "custom",
-}
+FLOW_NODE_TYPES = {"EntryNode", "ExitNode", "ActivityNode", "InventoryNode", "DemandNode"}
+STAGE_PROCESS_TYPES = {"OperationProcess", "AssemblyProcess", "DisassemblyProcess", "TransportProcess"}
+DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
 
-PARAMETER_FIELD_MAPPING = [
-    ("process_time_s", "process_time", "s"),
-    ("availability_pct", "availability", "%"),
-    ("mttr_s", "mttr", "s"),
-    ("speed_m_s", "speed", "m/s"),
-    ("length_m", "length", "m"),
-    ("capacity_parts", "capacity", "parts"),
-    ("working_power_kw", "working_power", "kW"),
-    ("waiting_power_kw", "waiting_power", "kW"),
-    ("transition_power_kw", "transition_consumption", "kW"),
-]
-
-
-# ---------------------------------------------------------------------
-# Basic helpers
-# ---------------------------------------------------------------------
-
-def _clean_scalar(value: Any) -> Any:
-    if value is None:
+def _clean(v: Any) -> Any:
+    if v is None:
         return None
-
     try:
-        if pd.isna(value):
+        if pd.isna(v):
             return None
     except Exception:
         pass
-
-    if isinstance(value, str):
-        value = value.strip()
-        return value if value else None
-
-    return value
+    if isinstance(v, str):
+        v = v.strip()
+        return v or None
+    return v
 
 
-def _as_text(value: Any, default: str = "") -> str:
-    value = _clean_scalar(value)
-    if value is None:
+def _text(v: Any, default: str = "") -> str:
+    v = _clean(v)
+    return default if v is None else str(v).strip()
+
+
+def _float(v: Any) -> Optional[float]:
+    v = _clean(v)
+    return None if v is None else float(v)
+
+
+def _int(v: Any) -> Optional[int]:
+    v = _clean(v)
+    return None if v is None else int(v)
+
+
+def _bool(v: Any, default: bool = False) -> bool:
+    v = _clean(v)
+    if v is None:
         return default
-    return str(value).strip()
-
-
-def _as_float(value: Any, default: Optional[float] = None) -> Optional[float]:
-    value = _clean_scalar(value)
-    if value is None:
-        return default
-
-    try:
-        return float(value)
-    except Exception:
-        return default
-
-
-def _as_int(value: Any, default: Optional[int] = None) -> Optional[int]:
-    number = _as_float(value, None)
-    if number is None:
-        return default
-    return int(number)
-
-
-def _as_bool(value: Any, default: bool = False) -> bool:
-    value = _clean_scalar(value)
-
-    if value is None:
-        return default
-
-    if isinstance(value, bool):
-        return value
-
-    text = str(value).strip().lower()
-
-    if text in {"true", "1", "yes", "y"}:
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in {"true", "1", "yes", "y"}:
         return True
-
-    if text in {"false", "0", "no", "n"}:
+    if s in {"false", "0", "no", "n"}:
         return False
+    raise ValueError(f"Invalid boolean value: {v!r}")
 
-    return default
 
-
-def _split_list(value: Any) -> List[str]:
-    text = _as_text(value)
-
-    if not text:
+def _split(v: Any) -> List[str]:
+    s = _text(v)
+    if not s:
         return []
-
-    if text.upper() == "ALL":
-        return ["ALL"]
-
     for sep in [";", "|"]:
-        text = text.replace(sep, ",")
+        s = s.replace(sep, ",")
+    return [x.strip() for x in s.split(",") if x.strip()]
 
-    return [item.strip() for item in text.split(",") if item.strip()]
+
+def _safe(v: str) -> str:
+    return str(v).strip().replace(" ", "_").replace("/", "_").replace("\\", "_").replace(":", "_")
 
 
-def _read_sheet(workbook_path: str, sheet_name: str) -> pd.DataFrame:
+def _stage_id(x: str) -> str:
+    return f"Stage_{x}"
+
+
+def _read(path: str, sheet: str) -> List[Dict[str, Any]]:
     try:
-        df = pd.read_excel(workbook_path, sheet_name=sheet_name)
-    except ValueError as exc:
-        raise ValueError(
-            f"Required sheet '{sheet_name}' was not found in parameter workbook: "
-            f"{workbook_path}"
-        ) from exc
-
-    df = df.dropna(how="all")
-    df.columns = [str(col).strip() for col in df.columns]
-    return df
-
-
-def _read_optional_sheet(workbook_path: str, sheet_name: str) -> pd.DataFrame:
-    try:
-        return _read_sheet(workbook_path, sheet_name)
+        df = pd.read_excel(path, sheet_name=sheet).dropna(how="all")
     except ValueError:
-        return pd.DataFrame()
-
-
-def _clean_records(df: pd.DataFrame) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
-
-    for raw_record in df.to_dict(orient="records"):
-        record = {
-            str(key).strip(): _clean_scalar(value)
-            for key, value in raw_record.items()
-        }
-
-        if any(value is not None for value in record.values()):
-            records.append(record)
-
-    return records
-
-
-def _resolve_parameter_workbook_path(scenario: Dict[str, Any]) -> str:
-    data_sources = scenario.get("data_sources", {})
-    path_value = data_sources.get("parameter_workbook_path")
-
-    if not path_value:
-        raise KeyError(
-            "Scenario data_sources is missing required key "
-            "'parameter_workbook_path' for parameter IR extraction."
-        )
-
-    path = Path(str(path_value))
-
-    if not path.exists():
-        raise FileNotFoundError(f"Parameter workbook not found: {path}")
-
-    return str(path.resolve())
-
-
-def _validate_workbook_schema(workbook_path: str) -> None:
-    xls = pd.ExcelFile(workbook_path)
-    actual_sheets = set(xls.sheet_names)
-
-    missing = sorted(REQUIRED_SHEETS - actual_sheets)
-    if missing:
-        raise ValueError(
-            "Parameter workbook is missing required sheets: "
-            + ", ".join(missing)
-            + f". Workbook path: {workbook_path}"
-        )
-
-
-def _hhmm_to_minute(value: Any) -> int:
-    value = _clean_scalar(value)
-
-    if value is None:
-        raise ValueError("Empty time value cannot be converted to minutes.")
-
-    if isinstance(value, time):
-        return value.hour * 60 + value.minute
-
-    if hasattr(value, "hour") and hasattr(value, "minute"):
-        return int(value.hour) * 60 + int(value.minute)
-
-    text = str(value).strip()
-
-    if text == "24:00":
-        return 1440
-
-    if ":" not in text:
-        raise ValueError(f"Invalid HH:MM time value: {value}")
-
-    hour_text, minute_text = text.split(":", 1)
-    hour = int(hour_text)
-    minute = int(minute_text)
-
-    if hour == 24 and minute == 0:
-        return 1440
-
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise ValueError(f"Invalid HH:MM time value: {value}")
-
-    return hour * 60 + minute
-
-
-def _all_production_resource_ids(ir: ScenarioIR) -> List[str]:
-    included = {"Operation", "Assembly", "Conveyor"}
+        return []
+    df.columns = [str(c).strip() for c in df.columns]
     return [
-        node.node_id
-        for node in ir.nodes
-        if node.semantic_type in included
+        {str(k).strip(): _clean(v) for k, v in row.items()}
+        for row in df.to_dict(orient="records")
+        if any(_clean(v) is not None for v in row.values())
     ]
 
 
-def _edge_identity(edge: IREdge) -> Tuple[str, str, str, Tuple[Tuple[str, str], ...]]:
-    attr_items = tuple(sorted((str(k), str(v)) for k, v in edge.attributes.items()))
-    return edge.src, edge.dst, edge.relation, attr_items
-
-
-# ---------------------------------------------------------------------
-# Extractor
-# ---------------------------------------------------------------------
-
 class ParameterIRExtractor:
-    """
-    Canonical parameter-mode IR extractor.
-
-    Source of truth:
-      scenario["data_sources"]["parameter_workbook_path"]
-
-    This extractor intentionally avoids CFS-specific fallbacks. If a fact is
-    needed by the IR, it should be represented in the canonical workbook.
-    """
-
     def __init__(self, scenario: Dict[str, Any]) -> None:
         self.scenario = scenario
-        self.workbook_path = _resolve_parameter_workbook_path(scenario)
-        _validate_workbook_schema(self.workbook_path)
+        self.path = self._workbook_path(scenario)
 
-        self.resources = _clean_records(_read_sheet(self.workbook_path, "resources"))
-        self.flow_edges = _clean_records(_read_sheet(self.workbook_path, "flow_edges"))
-        self.parallel_groups = _clean_records(_read_sheet(self.workbook_path, "parallel_groups"))
-        self.demand_policies = _clean_records(_read_sheet(self.workbook_path, "demand_policies"))
-        self.demand_variants = _clean_records(_read_sheet(self.workbook_path, "demand_variants"))
-        self.production_calendar = _clean_records(_read_sheet(self.workbook_path, "production_calendar"))
-        self.defect_rules = _clean_records(_read_sheet(self.workbook_path, "defect_rules"))
+        sheets = set(pd.ExcelFile(self.path).sheet_names)
+        missing = REQUIRED_SHEETS - sheets
+        if missing:
+            raise ValueError(f"Missing required workbook sheets: {sorted(missing)}")
 
-        self.setup_times_long = _clean_records(_read_optional_sheet(self.workbook_path, "setup_times_long"))
-        self.source_traceability = _clean_records(_read_optional_sheet(self.workbook_path, "source_traceability"))
+        self.resources = _read(self.path, "resources")
+        self.flow_edges = _read(self.path, "flow_edges")
+        self.parallel_groups = _read(self.path, "parallel_groups")
+        self.demand_policies = _read(self.path, "demand_policies")
+        self.demand_variants = _read(self.path, "demand_variants")
+        self.production_calendar = _read(self.path, "production_calendar")
+        self.defect_rules = _read(self.path, "defect_rules")
+        self.parameter_locks = _read(self.path, "parameter_locks")
+        self.setup_times = _read(self.path, "setup_times_long")
 
-        self.source_refs = self._build_source_refs()
+        self.locks = {
+            (_text(r.get("owner_id")), _text(r.get("parameter_name"))): _bool(r.get("is_locked"), True)
+            for r in self.parameter_locks
+            if _text(r.get("owner_id")) and _text(r.get("parameter_name"))
+        }
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
     def extract(self) -> ScenarioIR:
         ir = ScenarioIR(
             scenario_id=self.scenario["scenario_id"],
@@ -318,598 +154,467 @@ class ParameterIRExtractor:
             metadata={
                 "input_mode": self.scenario.get("input_mode", "parameter"),
                 "extractor": "ParameterIRExtractor",
-                "source_summary": {
-                    "parameter_workbook_path": self.workbook_path,
-                    "resource_count": len(self.resources),
-                    "flow_edge_count": len(self.flow_edges),
-                    "parallel_group_row_count": len(self.parallel_groups),
-                    "demand_policy_count": len(self.demand_policies),
-                    "demand_variant_count": len(self.demand_variants),
-                    "production_calendar_row_count": len(self.production_calendar),
-                    "defect_rule_count": len(self.defect_rules),
-                    "setup_time_row_count": len(self.setup_times_long),
-                },
-                "source_traceability": self.source_traceability,
+                "ontology_schema": "production_system_ontology_v2",
+                "parameter_workbook_path": self.path,
             },
         )
 
-        for source_ref in self.source_refs.values():
-            ir.add_source_ref(source_ref)
-
-        for node in self._build_nodes():
-            ir.add_node(node)
-
-        for group in self._build_parallel_groups():
-            if ir.get_node(group.group_id) is None:
-                ir.add_node(self._build_parallel_group_node(group))
-
-            ir.add_parallel_group(group)
-
-            for member in group.members:
-                ir.add_edge(
-                    IREdge(
-                        src=member,
-                        dst=group.group_id,
-                        relation="member_of_parallel_group",
-                        attributes={
-                            "source_sheet": "parallel_groups",
-                            "stage_scope": group.stage_scope,
-                        },
-                    )
+        for sheet in sorted(SOURCE_SHEETS):
+            ir.add_source_ref(
+                IRSourceRef(
+                    source_id=sheet,
+                    source_type="spreadsheet",
+                    source_identifier=Path(self.path).name,
+                    source_location=sheet,
+                    source_path=self.path,
+                    source_field=sheet,
                 )
+            )
 
-        for edge in self._build_flow_edges():
-            ir.add_edge(edge)
+        for node, resource in self._nodes_and_resources():
+            ir.add_flow_node(node)
+            if resource:
+                ir.add_resource(resource)
 
-        for edge in self._build_demand_edges():
-            ir.add_edge(edge)
+        for node in self._demand_nodes(ir):
+            ir.add_flow_node(node)
 
-        for edge in self._build_defect_edges():
-            ir.add_edge(edge)
+        for edge in self._edges():
+            ir.add_flow_edge(edge)
 
-        for timetable in self._build_timetables(ir):
-            ir.add_timetable(timetable)
+        for stage in self._stages():
+            ir.add_process_stage(stage)
 
-        for policy in self._build_demand_policies():
+        for variant in self._variants():
+            ir.add_product_variant(variant)
+
+        for state in self._fulfillment_states():
+            ir.add_fulfillment_state(state)
+
+        for policy in self._demand_policy_objects():
             ir.add_demand_policy(policy)
 
-        self._deduplicate_edges(ir)
-        ir.validate()
+        for policy in self._defect_policy_objects():
+            ir.add_defect_policy(policy)
+
+        for policy in self._calendar_policy_objects(ir):
+            ir.add_production_calendar_policy(policy)
+
+        self._attach_policy_ids(ir)
         return ir
 
-    # ------------------------------------------------------------------
-    # Source refs
-    # ------------------------------------------------------------------
-    def _build_source_refs(self) -> Dict[str, IRSourceRef]:
-        sheet_names = [
-            "resources",
-            "flow_edges",
-            "parallel_groups",
-            "demand_policies",
-            "demand_variants",
-            "production_calendar",
-            "defect_rules",
-            "setup_times_long",
-            "source_traceability",
-        ]
+    @staticmethod
+    def _workbook_path(scenario: Dict[str, Any]) -> str:
+        raw = scenario.get("data_sources", {}).get("parameter_workbook_path")
+        if not raw:
+            raise KeyError("Missing scenario['data_sources']['parameter_workbook_path']")
+        path = Path(str(raw))
+        if not path.exists():
+            raise FileNotFoundError(f"Parameter workbook not found: {path}")
+        return str(path.resolve())
 
-        refs: Dict[str, IRSourceRef] = {}
+    def _locked(self, owner: str, parameter: str) -> bool:
+        return self.locks.get((owner, parameter), True)
 
-        for sheet_name in sheet_names:
-            refs[sheet_name] = IRSourceRef(
-                source_id=sheet_name,
-                source_type="spreadsheet",
-                source_path=self.workbook_path,
-                source_field=sheet_name,
-                note=f"Canonical parameter workbook sheet: {sheet_name}",
-            )
-
-        return refs
-
-    # ------------------------------------------------------------------
-    # Nodes
-    # ------------------------------------------------------------------
-    def _build_nodes(self) -> List[IRNode]:
-        nodes: List[IRNode] = []
-
-        for record in self.resources:
-            object_id = _as_text(record.get("object_id"))
-            if not object_id:
-                continue
-
-            semantic_type = _as_text(record.get("semantic_type"), "Custom")
-            if semantic_type not in VALID_SEMANTIC_TYPES:
-                raise ValueError(
-                    f"Invalid semantic_type '{semantic_type}' for resource '{object_id}'."
-                )
-
-            labels = _split_list(record.get("labels"))
-
-            raw_type = _as_text(record.get("raw_type"))
-            source_note = _as_text(record.get("source_note"))
-
-            attributes = {
-                "node_category": semantic_type,
-                "source_sheet": "resources",
-            }
-
-            if raw_type:
-                attributes["raw_type"] = raw_type
-
-            if source_note:
-                attributes["source_note"] = source_note
-
-            node = IRNode(
-                node_id=object_id,
-                semantic_type=semantic_type,
-                capability_profile=_as_text(record.get("capability_profile")) or None,
-                energy_model=_as_text(record.get("energy_model")) or None,
-                is_machine_like=_as_bool(record.get("is_machine_like"), self._default_machine_like(semantic_type)),
-                labels=labels,
-                parameter_facts=self._build_parameter_facts(record),
-                attributes=attributes,
-            )
-
-            nodes.append(node)
-
-        return nodes
-
-    def _build_parameter_facts(self, record: Dict[str, Any]) -> List[IRParameterFact]:
-        facts: List[IRParameterFact] = []
-
-        locked = _as_bool(record.get("locked"), False)
-        source_note = _as_text(record.get("source_note"))
-
-        for field_name, parameter_name, unit in PARAMETER_FIELD_MAPPING:
-            value = _as_float(record.get(field_name))
-
-            if value is None:
-                continue
-
-            facts.append(
-                IRParameterFact(
-                    name=parameter_name,
-                    value=value,
-                    unit=unit,
-                    locked=locked,
-                    source_ref=self.source_refs["resources"],
-                    extra={
-                        "source_column": field_name,
-                        "source_note": source_note,
-                    },
-                )
-            )
-
-        return facts
-
-    def _default_machine_like(self, semantic_type: str) -> bool:
-        return semantic_type in {"Operation", "Assembly", "Conveyor"}
-
-    # ------------------------------------------------------------------
-    # Parallel groups
-    # ------------------------------------------------------------------
-    def _build_parallel_groups(self) -> List[IRParallelGroup]:
-        grouped: Dict[str, Dict[str, Any]] = {}
-
-        for record in self.parallel_groups:
-            group_id = _as_text(record.get("group_id"))
-            member_id = _as_text(record.get("member_id"))
-
-            if not group_id or not member_id:
-                continue
-
-            item = grouped.setdefault(
-                group_id,
-                {
-                    "members": [],
-                    "stage_scope": _as_text(record.get("stage_scope"), "whole_stage"),
-                    "capability_profile": _as_text(record.get("capability_profile"), "ParallelStageProfile"),
-                    "must_apply_to_all_members": _as_bool(record.get("must_apply_to_all_members"), False),
-                    "notes": [],
-                },
-            )
-
-            item["members"].append(member_id)
-
-            note = _as_text(record.get("note"))
-            if note:
-                item["notes"].append(note)
-
-        groups: List[IRParallelGroup] = []
-
-        for group_id, item in sorted(grouped.items()):
-            members = sorted(set(item["members"]))
-
-            groups.append(
-                IRParallelGroup(
-                    group_id=group_id,
-                    members=members,
-                    stage_scope=item["stage_scope"],
-                    capability_profile=item["capability_profile"] or "ParallelStageProfile",
-                    attributes={
-                        "node_category": "ParallelGroup",
-                        "source_sheet": "parallel_groups",
-                        "must_apply_to_all_members": bool(item["must_apply_to_all_members"]),
-                        "notes": sorted(set(item["notes"])),
-                    },
-                )
-            )
-
-        return groups
-
-    def _build_parallel_group_node(self, group: IRParallelGroup) -> IRNode:
-        return IRNode(
-            node_id=group.group_id,
-            semantic_type="ParallelGroup",
-            capability_profile=group.capability_profile,
-            is_machine_like=False,
-            parameter_facts=[
-                IRParameterFact(
-                    name="number_of_parallel_units",
-                    value=float(len(group.members)),
-                    unit="count",
-                    locked=False,
-                    source_ref=self.source_refs["parallel_groups"],
-                    extra={
-                        "members": list(group.members),
-                    },
-                )
-            ],
-            attributes={
-                "node_category": "ParallelGroup",
-                "source_sheet": "parallel_groups",
-                **dict(group.attributes),
-            },
+    def _num(self, owner: str, param_name: str, fact_class: str, param_type: str, unit: str, value: float, sheet: str) -> IRParameterFact:
+        return IRParameterFact(
+            fact_id=f"{owner}_{param_type}Fact",
+            parameter_fact_class=fact_class,  # type: ignore[arg-type]
+            parameter_type=param_type,        # type: ignore[arg-type]
+            numeric_value=float(value),
+            unit=unit,
+            is_locked=self._locked(owner, param_name),
+            source_ref_id=sheet,
+            attributes={"owner_id": owner, "source_sheet": sheet, "source_column": param_name},
         )
 
-    # ------------------------------------------------------------------
-    # Edges
-    # ------------------------------------------------------------------
-    def _build_flow_edges(self) -> List[IREdge]:
-        edges: List[IREdge] = []
+    def _bool_fact(self, owner: str, param_name: str, param_type: str, value: bool, sheet: str) -> IRParameterFact:
+        return IRParameterFact(
+            fact_id=f"{owner}_{param_type}Fact",
+            parameter_fact_class="DemandParameterFact",
+            parameter_type=param_type,  # type: ignore[arg-type]
+            boolean_value=bool(value),
+            unit="boolean",
+            is_locked=self._locked(owner, param_name),
+            source_ref_id=sheet,
+            attributes={"owner_id": owner, "source_sheet": sheet, "source_column": param_name},
+        )
 
-        for record in self.flow_edges:
-            src = _as_text(record.get("src"))
-            dst = _as_text(record.get("dst"))
-            relation_raw = _as_text(record.get("relation"), "feeds_into")
+    def _nodes_and_resources(self) -> List[tuple[IRFlowNode, Optional[IRResource]]]:
+        out: List[tuple[IRFlowNode, Optional[IRResource]]] = []
 
-            if not src or not dst:
+        for r in self.resources:
+            oid = _text(r.get("object_id"))
+            ftype = _text(r.get("flow_node_type"))
+            if not oid:
                 continue
+            if ftype not in FLOW_NODE_TYPES:
+                raise ValueError(f"{oid}: invalid flow_node_type={ftype!r}")
 
-            attributes = self._edge_attributes(record)
-            attributes["source_sheet"] = "flow_edges"
-
-            if relation_raw == "defect_scrap":
-                edges.append(
-                    IREdge(
-                        src=src,
-                        dst=dst,
-                        relation="custom",
-                        attributes={
-                            **attributes,
-                            "kind": "defect_scrap",
-                            "original_relation": relation_raw,
-                        },
-                    )
-                )
-
-            elif relation_raw == "fulfills_into":
-                edges.append(
-                    IREdge(
-                        src=src,
-                        dst=dst,
-                        relation="feeds_into",
-                        attributes={
-                            **attributes,
-                            "original_relation": relation_raw,
-                        },
-                    )
-                )
-
-            elif relation_raw in VALID_IR_RELATIONS:
-                edges.append(
-                    IREdge(
-                        src=src,
-                        dst=dst,
-                        relation=relation_raw,
-                        attributes=attributes,
-                    )
-                )
-
-            else:
-                edges.append(
-                    IREdge(
-                        src=src,
-                        dst=dst,
-                        relation="custom",
-                        attributes={
-                            **attributes,
-                            "kind": relation_raw,
-                            "original_relation": relation_raw,
-                        },
-                    )
-                )
-
-        return edges
-
-    def _build_demand_edges(self) -> List[IREdge]:
-        edges: List[IREdge] = []
-
-        for record in self.demand_policies:
-            demand_node_id = _as_text(record.get("demand_node_id"))
-            fulfilled_from_node_id = _as_text(record.get("fulfilled_from_node_id"))
-
-            if not demand_node_id or not fulfilled_from_node_id:
-                continue
-
-            edges.append(
-                IREdge(
-                    src=demand_node_id,
-                    dst=fulfilled_from_node_id,
-                    relation="fulfilled_from",
-                    attributes={
-                        "source_sheet": "demand_policies",
-                        "policy_id": _as_text(record.get("policy_id")),
-                    },
-                )
+            node = IRFlowNode(
+                node_id=oid,
+                flow_node_type=ftype,  # type: ignore[arg-type]
+                realized_by_resource_id=None if ftype == "DemandNode" else oid,
+                attributes={"source_sheet": "resources"},
             )
 
-        return edges
-
-    def _build_defect_edges(self) -> List[IREdge]:
-        edges: List[IREdge] = []
-
-        for record in self.defect_rules:
-            source_node = _as_text(record.get("source_node"))
-            defect_sink = _as_text(record.get("defect_sink"))
-
-            if not source_node or not defect_sink:
+            if ftype == "DemandNode":
+                out.append((node, None))
                 continue
 
-            defect_rate = _as_float(record.get("defect_rate"))
-            action = _as_text(record.get("action"))
-            note = _as_text(record.get("note"))
-
-            attributes: Dict[str, Any] = {
-                "source_sheet": "defect_rules",
-                "kind": "defect_scrap",
-                "rule_id": _as_text(record.get("rule_id")),
-            }
-
-            if defect_rate is not None:
-                attributes["defect_rate"] = defect_rate
-
-            if action:
-                attributes["action"] = action
-
-            if note:
-                attributes["note"] = note
-
-            edges.append(
-                IREdge(
-                    src=source_node,
-                    dst=defect_sink,
-                    relation="custom",
-                    attributes=attributes,
-                )
-            )
-
-        return edges
-
-    def _edge_attributes(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        attributes: Dict[str, Any] = {}
-
-        condition = _as_text(record.get("condition"))
-        probability = _as_float(record.get("probability"))
-        note = _as_text(record.get("note"))
-
-        if condition:
-            attributes["condition"] = condition
-
-        if probability is not None:
-            attributes["probability"] = probability
-
-        if note:
-            attributes["note"] = note
-
-        return attributes
-
-    def _deduplicate_edges(self, ir: ScenarioIR) -> None:
-        seen = set()
-        unique_edges: List[IREdge] = []
-
-        for edge in ir.edges:
-            identity = _edge_identity(edge)
-
-            if identity in seen:
-                continue
-
-            seen.add(identity)
-            unique_edges.append(edge)
-
-        ir.edges = unique_edges
-
-    # ------------------------------------------------------------------
-    # Timetables
-    # ------------------------------------------------------------------
-    def _build_timetables(self, ir: ScenarioIR) -> List[IRTimetable]:
-        grouped: Dict[str, List[Dict[str, Any]]] = {}
-
-        for record in self.production_calendar:
-            calendar_id = _as_text(record.get("calendar_id"), "Timetable1")
-            grouped.setdefault(calendar_id, []).append(record)
-
-        timetables: List[IRTimetable] = []
-
-        default_applies_to = _all_production_resource_ids(ir)
-
-        for calendar_id, records in sorted(grouped.items()):
-            entries: List[IRTimetableEntry] = []
-            applies_to_set = set()
-
-            for record in records:
-                day_text = _as_text(record.get("day_of_week"))
-                start_value = _clean_scalar(record.get("start_time"))
-                end_value = _clean_scalar(record.get("end_time"))
-
-                # Skip blank, note-only, or incomplete rows in the calendar sheet.
-                # A valid calendar row must define day, start_time, and end_time.
-                if not day_text and start_value is None and end_value is None:
-                    continue
-
-                if not day_text or start_value is None or end_value is None:
-                    raise ValueError(
-                        "Invalid production calendar row. Each active row must define "
-                        f"day, start_time, and end_time. Row data: {record}"
-                    )
-
-                day = _normalize_day(day_text)
-                start_minute = _hhmm_to_minute(start_value)
-                end_minute = _hhmm_to_minute(end_value)
-                is_open_window = _as_bool(record.get("is_open_window"), True)
-
-                entries.append(
-                    IRTimetableEntry(
-                        day_of_week=day,
-                        start_minute=start_minute,
-                        end_minute=end_minute,
-                        is_open_window=is_open_window,
-                    )
-                )
-
-                applies_to_values = _split_list(record.get("applies_to"))
-                if not applies_to_values or "ALL" in applies_to_values:
-                    applies_to_set.update(default_applies_to)
-                else:
-                    applies_to_set.update(applies_to_values)
-
-            entries.sort(key=lambda x: (_day_order(x.day_of_week), x.start_minute, x.end_minute))
-
-            timetables.append(
-                IRTimetable(
-                    timetable_id=calendar_id,
-                    entries=entries,
-                    applies_to=sorted(applies_to_set),
-                    calendar_name=_as_text(records[0].get("calendar_name"), calendar_id),
-                    attributes={
-                        "source_sheet": "production_calendar",
-                    },
-                )
-            )
-
-        return timetables
-
-    # ------------------------------------------------------------------
-    # Demand policies
-    # ------------------------------------------------------------------
-    def _build_demand_policies(self) -> List[IRDemandPolicy]:
-        policies: List[IRDemandPolicy] = []
-        variant_demands_by_policy = self._variant_demands_by_policy()
-
-        for record in self.demand_policies:
-            policy_id = _as_text(record.get("policy_id"), "DemandPolicy1")
-            demand_node_id = _as_text(record.get("demand_node_id"))
-            fulfilled_from_node_id = _as_text(record.get("fulfilled_from_node_id"))
-
-            if not demand_node_id or not fulfilled_from_node_id:
-                raise ValueError(
-                    f"Demand policy '{policy_id}' must define demand_node_id and fulfilled_from_node_id."
-                )
-
-            attributes = {
-                "source_sheet": "demand_policies",
-                "variant_demands": variant_demands_by_policy.get(policy_id, []),
-            }
-
-            policies.append(
-                IRDemandPolicy(
-                    policy_id=policy_id,
-                    demand_node_id=demand_node_id,
-                    fulfilled_from_node_id=fulfilled_from_node_id,
-                    frequency=_as_text(record.get("frequency"), "weekly"),
-                    variation_min_factor=float(_as_float(record.get("variation_min_factor"), 1.0)),
-                    variation_max_factor=float(_as_float(record.get("variation_max_factor"), 1.0)),
-                    backlog_allowed=_as_bool(record.get("backlog_allowed"), False),
-                    must_eventually_fulfill=_as_bool(record.get("must_eventually_fulfill"), False),
-                    attributes=attributes,
-                )
-            )
-
-        return policies
-
-    def _variant_demands_by_policy(self) -> Dict[str, List[Dict[str, Any]]]:
-        out: Dict[str, List[Dict[str, Any]]] = {}
-
-        for record in self.demand_variants:
-            policy_id = _as_text(record.get("policy_id"), "DemandPolicy1")
-            variant = _as_text(record.get("variant"))
-            average_weekly_demand = _as_float(record.get("average_weekly_demand"))
-
-            if not variant:
-                continue
-
-            item: Dict[str, Any] = {
-                "variant": variant,
-            }
-
-            if average_weekly_demand is not None:
-                item["average_weekly_demand"] = average_weekly_demand
-
-            for optional_key in ["width_m", "length_m", "note"]:
-                value = _clean_scalar(record.get(optional_key))
-                if value is not None:
-                    item[optional_key] = value
-
-            out.setdefault(policy_id, []).append(item)
+            out.append((
+                node,
+                IRResource(
+                    resource_id=oid,
+                    flow_node_id=oid,
+                    energy_model=self._energy_model(oid, r),
+                    process_behavior_model=self._process_model(oid, r),
+                    transport_behavior_model=self._transport_model(oid, r),
+                    reliability_model=self._reliability_model(oid, r),
+                    inventory_model=self._inventory_model(oid, r),
+                    attributes={"source_sheet": "resources"},
+                ),
+            ))
 
         return out
 
+    def _energy_model(self, oid: str, r: Dict[str, Any]) -> IREnergyModel:
+        wp = _float(r.get("working_power_kw"))
+        wait = _float(r.get("waiting_power_kw"))
+        trans = _float(r.get("transition_energy_per_event"))
 
-# ---------------------------------------------------------------------
-# Day helpers
-# ---------------------------------------------------------------------
+        facts: List[IRParameterFact] = []
+        if wp is not None:
+            facts.append(self._num(oid, "working_power_kw", "EnergyParameterFact", "WorkingPower", "kW", wp, "resources"))
+        if wait is not None:
+            facts.append(self._num(oid, "waiting_power_kw", "EnergyParameterFact", "WaitingPower", "kW", wait, "resources"))
+        if trans is not None:
+            facts.append(self._num(oid, "transition_energy_per_event", "EnergyParameterFact", "TransitionEnergyPerEvent", "energy/event", trans, "resources"))
 
-def _normalize_day(value: str) -> str:
-    key = value.strip().lower()
+        if wp is not None and wait is not None and trans is not None:
+            kind = "TransitionAugmentedStateBasedEnergyModel"
+        elif wp is not None and wait is not None:
+            kind = "StateBasedEnergyModel"
+        elif wp is not None and wait is None and trans is None:
+            kind = "ConstantPowerEnergyModel"
+        elif wp is None and wait is None and trans is None:
+            kind = "NegligibleEnergyModel"
+        else:
+            raise ValueError(f"{oid}: invalid energy parameter combination")
 
-    mapping = {
-        "mon": "Mon",
-        "monday": "Mon",
-        "tue": "Tue",
-        "tuesday": "Tue",
-        "wed": "Wed",
-        "wednesday": "Wed",
-        "thu": "Thu",
-        "thursday": "Thu",
-        "fri": "Fri",
-        "friday": "Fri",
-        "sat": "Sat",
-        "saturday": "Sat",
-        "sun": "Sun",
-        "sunday": "Sun",
-    }
+        return IREnergyModel(f"{oid}_EnergyModel", kind, facts)  # type: ignore[arg-type]
 
-    if key not in mapping:
-        raise ValueError(f"Unsupported production calendar day: {value}")
+    def _process_model(self, oid: str, r: Dict[str, Any]) -> Optional[IRProcessBehaviorModel]:
+        pt = _float(r.get("process_time_s"))
+        if pt is None:
+            return None
 
-    return mapping[key]
+        return IRProcessBehaviorModel(
+            model_id=f"{oid}_ProcessBehaviorModel",
+            processing_time_model=IRProcessingTimeModel(
+                model_id=f"{oid}_ProcessingTimeModel",
+                parameter_facts=[
+                    self._num(oid, "process_time_s", "ProcessParameterFact", "ProcessingTime", "s", pt, "resources")
+                ],
+            ),
+            setup_time_model=self._setup_model(oid),
+        )
 
+    def _setup_model(self, oid: str) -> Optional[IRSetupTimeModel]:
+        rows = [r for r in self.setup_times if _text(r.get("owner_id")) == oid]
+        facts: List[IRParameterFact] = []
 
-def _day_order(day: str) -> int:
-    return {
-        "Mon": 0,
-        "Tue": 1,
-        "Wed": 2,
-        "Thu": 3,
-        "Fri": 4,
-        "Sat": 5,
-        "Sun": 6,
-    }.get(day, 99)
+        for i, r in enumerate(rows, start=1):
+            val = _float(r.get("setup_time_s"))
+            if val is None:
+                continue
+            facts.append(IRParameterFact(
+                fact_id=f"{oid}_SetupTimeFact_{i}",
+                parameter_fact_class="ProcessParameterFact",
+                parameter_type="SetupTime",
+                numeric_value=val,
+                unit="s",
+                is_locked=self._locked(oid, "setup_time_s"),
+                source_ref_id="setup_times_long",
+                from_product_variant_id=_text(r.get("from_product_variant_id")) or None,
+                to_product_variant_id=_text(r.get("to_product_variant_id")) or None,
+                attributes={"owner_id": oid, "source_sheet": "setup_times_long"},
+            ))
 
+        if not facts:
+            return None
 
-# ---------------------------------------------------------------------
-# Public function for pipeline_loader
-# ---------------------------------------------------------------------
+        kind = "SequenceDependentSetupTimeModel" if any(f.from_product_variant_id or f.to_product_variant_id for f in facts) else "ConstantSetupTimeModel"
+        return IRSetupTimeModel(f"{oid}_SetupTimeModel", kind, facts)  # type: ignore[arg-type]
+
+    def _transport_model(self, oid: str, r: Dict[str, Any]) -> Optional[IRTransportBehaviorModel]:
+        speed = _float(r.get("speed_m_s"))
+        length = _float(r.get("length_m"))
+        if speed is None and length is None:
+            return None
+        if speed is None or length is None:
+            raise ValueError(f"{oid}: speed_m_s and length_m must appear together")
+
+        return IRTransportBehaviorModel(
+            model_id=f"{oid}_TransportBehaviorModel",
+            parameter_facts=[
+                self._num(oid, "speed_m_s", "TransportParameterFact", "TransportSpeed", "m/s", speed, "resources"),
+                self._num(oid, "length_m", "TransportParameterFact", "TransportLength", "m", length, "resources"),
+            ],
+        )
+
+    def _reliability_model(self, oid: str, r: Dict[str, Any]) -> Optional[IRReliabilityModel]:
+        av = _float(r.get("availability_pct"))
+        mttr = _float(r.get("mttr_s"))
+        if av is None and mttr is None:
+            return None
+        if av is None or mttr is None:
+            raise ValueError(f"{oid}: availability_pct and mttr_s must appear together")
+
+        return IRReliabilityModel(
+            model_id=f"{oid}_ReliabilityModel",
+            parameter_facts=[
+                self._num(oid, "availability_pct", "ReliabilityParameterFact", "Availability", "%", av, "resources"),
+                self._num(oid, "mttr_s", "ReliabilityParameterFact", "MeanTimeToRepair", "s", mttr, "resources"),
+            ],
+        )
+
+    def _inventory_model(self, oid: str, r: Dict[str, Any]) -> Optional[IRInventoryModel]:
+        cap = _float(r.get("capacity_parts"))
+        if cap is None:
+            return None
+        return IRInventoryModel(
+            model_id=f"{oid}_InventoryModel",
+            parameter_facts=[
+                self._num(oid, "capacity_parts", "StorageParameterFact", "StorageCapacity", "parts", cap, "resources")
+            ],
+        )
+
+    def _demand_nodes(self, ir: ScenarioIR) -> List[IRFlowNode]:
+        existing = set(ir.flow_node_map())
+        out: List[IRFlowNode] = []
+        for r in self.demand_policies:
+            nid = _text(r.get("demand_node_id"))
+            if nid and nid not in existing:
+                out.append(IRFlowNode(nid, "DemandNode", attributes={"source_sheet": "demand_policies"}))
+                existing.add(nid)
+        return out
+
+    def _edges(self) -> List[IRFlowEdge]:
+        out: List[IRFlowEdge] = []
+
+        for r in self.flow_edges:
+            raw_relation = _text(r.get("relation_type"))
+            relation_map = {
+                "feedsInto": "feeds_into",
+                "feeds_into": "feeds_into",
+            }
+
+            rel = relation_map.get(raw_relation)
+            if rel != "feeds_into":
+                raise ValueError(f"Unsupported flow relation: {raw_relation!r}")
+
+            out.append(
+                IRFlowEdge(
+                    src_node_id=_text(r.get("source_node_id")),
+                    dst_node_id=_text(r.get("target_node_id")),
+                    relation="feeds_into",
+                    attributes={
+                        "edge_id": _text(r.get("edge_id")),
+                        "source_sheet": "flow_edges",
+                    },
+                )
+            )
+
+        return out
+
+    def _parallel_members(self) -> set[str]:
+        return {_text(r.get("member_id")) for r in self.parallel_groups if _text(r.get("member_id"))}
+
+    def _stages(self) -> List[IRProcessStage]:
+        out: List[IRProcessStage] = []
+        groups: Dict[str, Dict[str, Any]] = {}
+
+        for r in self.parallel_groups:
+            gid = _text(r.get("group_id"))
+            mid = _text(r.get("member_id"))
+            ptype = _text(r.get("stage_process_type"))
+            if not gid or not mid:
+                continue
+            if ptype not in STAGE_PROCESS_TYPES:
+                raise ValueError(f"{gid}: invalid stage_process_type={ptype!r}")
+
+            g = groups.setdefault(gid, {"members": [], "ptype": ptype, "stage_id": _stage_id(gid)})
+            if g["ptype"] != ptype:
+                raise ValueError(f"{gid}: inconsistent stage_process_type")
+            g["members"].append(mid)
+
+        for gid, g in sorted(groups.items()):
+            out.append(IRProcessStage(
+                stage_id=g["stage_id"],
+                stage_structure_type="ParallelStage",
+                stage_process_type=g["ptype"],  # type: ignore[arg-type]
+                member_resource_ids=sorted(set(g["members"])),
+                attributes={"source_sheet": "parallel_groups", "group_id": gid},
+            ))
+
+        parallel = self._parallel_members()
+        for r in self.resources:
+            oid = _text(r.get("object_id"))
+            if not oid or oid in parallel or _text(r.get("flow_node_type")) != "ActivityNode":
+                continue
+            ptype = _text(r.get("stage_process_type"))
+            if ptype not in STAGE_PROCESS_TYPES:
+                raise ValueError(f"{oid}: invalid stage_process_type={ptype!r}")
+            out.append(IRProcessStage(
+                stage_id=_stage_id(oid),
+                stage_structure_type="AtomicStage",
+                stage_process_type=ptype,  # type: ignore[arg-type]
+                member_resource_ids=[oid],
+                attributes={"source_sheet": "resources"},
+            ))
+
+        return out
+
+    def _single_policy_id(self) -> str:
+        ids = sorted({_text(r.get("policy_id")) for r in self.demand_policies if _text(r.get("policy_id"))})
+        if len(ids) != 1:
+            raise ValueError("This extractor expects exactly one demand policy when demand_variants has no policy_id.")
+        return ids[0]
+
+    def _variants_by_policy(self) -> Dict[str, List[str]]:
+        pid = self._single_policy_id()
+        vals = sorted({_text(r.get("product_variant_id")) for r in self.demand_variants if _text(r.get("product_variant_id"))})
+        return {pid: vals}
+
+    def _variants(self) -> List[IRProductVariant]:
+        return [
+            IRProductVariant(v, attributes={"source_sheet": "demand_variants"})
+            for v in self._variants_by_policy()[self._single_policy_id()]
+        ]
+
+    def _fulfillment_states(self) -> List[IRFulfillmentState]:
+        by_policy = self._variants_by_policy()
+        out: List[IRFulfillmentState] = []
+        for r in self.demand_policies:
+            pid = _text(r.get("policy_id"))
+            sid = _text(r.get("fulfillment_state_id"))
+            out.append(IRFulfillmentState(
+                state_id=sid,
+                variant_states=[
+                    IRVariantFulfillmentState(f"{sid}_{_safe(v)}", v)
+                    for v in by_policy.get(pid, [])
+                ],
+                attributes={"source_sheet": "demand_policies", "policy_id": pid},
+            ))
+        return out
+
+    def _demand_policy_objects(self) -> List[IRDemandPolicy]:
+        pid = self._single_policy_id()
+        demand_facts = [
+            IRParameterFact(
+                fact_id=f"{pid}_{_safe(_text(r.get('product_variant_id')))}_AverageDemandQuantityFact",
+                parameter_fact_class="DemandParameterFact",
+                parameter_type="AverageDemandQuantity",
+                numeric_value=float(_float(r.get("average_weekly_demand")) or 0.0),
+                unit="parts/week",
+                is_locked=self._locked(pid, "average_weekly_demand"),
+                source_ref_id="demand_variants",
+                attributes={"product_variant_id": _text(r.get("product_variant_id")), "source_sheet": "demand_variants"},
+            )
+            for r in self.demand_variants
+            if _text(r.get("product_variant_id"))
+        ]
+
+        out: List[IRDemandPolicy] = []
+        for r in self.demand_policies:
+            policy_id = _text(r.get("policy_id"))
+            facts = [
+                self._num(policy_id, "variation_min_factor", "DemandParameterFact", "DemandVariationMinFactor", "ratio", float(_float(r.get("variation_min_factor")) or 1.0), "demand_policies"),
+                self._num(policy_id, "variation_max_factor", "DemandParameterFact", "DemandVariationMaxFactor", "ratio", float(_float(r.get("variation_max_factor")) or 1.0), "demand_policies"),
+                self._bool_fact(policy_id, "backlog_allowed", "BacklogAllowed", _bool(r.get("backlog_allowed")), "demand_policies"),
+                self._bool_fact(policy_id, "must_eventually_fulfill", "MustEventuallyFulfill", _bool(r.get("must_eventually_fulfill")), "demand_policies"),
+                *demand_facts,
+            ]
+            out.append(IRDemandPolicy(
+                policy_id=policy_id,
+                demand_node_id=_text(r.get("demand_node_id")),
+                fulfilled_from_node_id=_text(r.get("fulfilled_from_node_id")),
+                delivered_to_node_id=_text(r.get("delivered_to_node_id")),
+                fulfillment_state_id=_text(r.get("fulfillment_state_id")),
+                frequency=_text(r.get("frequency"), "weekly"),
+                applies_to_product_variant_ids=self._variants_by_policy().get(policy_id, []),
+                parameter_facts=facts,
+                attributes={"source_sheet": "demand_policies"},
+            ))
+        return out
+
+    def _defect_policy_objects(self) -> List[IRDefectPolicy]:
+        out: List[IRDefectPolicy] = []
+        for r in self.defect_rules:
+            pid = _text(r.get("defect_policy_id"))
+            rate = _float(r.get("defect_rate"))
+            if rate is None:
+                raise ValueError(f"{pid}: defect_rate is required")
+            out.append(IRDefectPolicy(
+                policy_id=pid,
+                stage_id=_text(r.get("stage_id")),
+                routes_defective_output_to_node_id=_text(r.get("routes_defective_output_to")),
+                parameter_facts=[
+                    self._num(pid, "defect_rate", "QualityParameterFact", "DefectRate", "ratio", rate, "defect_rules")
+                ],
+                attributes={"source_sheet": "defect_rules", "source_node_id": _text(r.get("source_node_id"))},
+            ))
+        return out
+
+    def _calendar_policy_objects(self, ir: ScenarioIR) -> List[IRProductionCalendarPolicy]:
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for r in self.production_calendar:
+            groups.setdefault(_text(r.get("calendar_id")), []).append(r)
+
+        stage_ids = set(ir.process_stage_map())
+        out: List[IRProductionCalendarPolicy] = []
+        for cid, rows in sorted(groups.items()):
+            entries: List[IRScheduleEntry] = []
+            targets: set[str] = set()
+            for r in rows:
+                day = _text(r.get("day_of_week"))
+                if day not in DAYS:
+                    raise ValueError(f"{cid}: invalid day_of_week={day!r}")
+                entries.append(IRScheduleEntry(
+                    day_of_week=day,
+                    start_minute=int(_int(r.get("start_minute")) or 0),
+                    end_minute=int(_int(r.get("end_minute")) or 0),
+                    is_open_window=_bool(r.get("is_open_window"), True),
+                ))
+                target = _text(r.get("applies_to_stage_id"))
+                if not target or target.upper() == "ALL":
+                    targets.update(stage_ids)
+                else:
+                    targets.update(_split(target))
+            out.append(IRProductionCalendarPolicy(
+                policy_id=cid,
+                schedule_entries=entries,
+                applies_to_stage_ids=sorted(targets),
+                attributes={"source_sheet": "production_calendar"},
+            ))
+        return out
+
+    def _attach_policy_ids(self, ir: ScenarioIR) -> None:
+        calendar_by_stage = {
+            stage_id: p.policy_id
+            for p in ir.production_calendar_policies
+            for stage_id in p.applies_to_stage_ids
+        }
+        defect_by_stage = {
+            p.stage_id: p.policy_id
+            for p in ir.defect_policies
+            if p.stage_id
+        }
+        for s in ir.process_stages:
+            s.production_calendar_policy_id = calendar_by_stage.get(s.stage_id)
+            s.defect_policy_id = defect_by_stage.get(s.stage_id)
+
 
 def extract_parameter_ir(scenario: Dict[str, Any]) -> ScenarioIR:
     return ParameterIRExtractor(scenario).extract()
