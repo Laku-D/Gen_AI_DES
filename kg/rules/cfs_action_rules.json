@@ -1,7 +1,8 @@
 {
   "schema_version": "2.0",
   "scenario_id": "cfs_line",
-  "description": "Action-policy layer for the CFS line. Actions are compiled from ontology v2 ProcessStage/Resource targets and canonical ParameterType names.",
+  "description": "Action-policy layer for the CFS line. Parameter mutability is controlled by RDF parameter facts via kg:isLocked. This rules file defines admissible action types, target scopes, parameter mappings, value domains, and hard constraints.",
+
   "global_forbidden_actions": [
     {
       "action_key": "overtime",
@@ -16,10 +17,12 @@
       "reason": "The order of operations cannot be changed."
     }
   ],
+
   "global_scope_policy": {
     "default_scope": "whole_process_step",
     "description": "Any improvement must be applied at process-step level, not to an arbitrary fragment of a step."
   },
+
   "scope_rules": {
     "stage_scope_rules": {
       "PG70": {
@@ -51,57 +54,7 @@
       }
     }
   },
-  "parameter_locks": {
-    "OP70_1": {
-      "locked_parameters": [
-        "ProcessingTime"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
-    },
-    "OP70_2": {
-      "locked_parameters": [
-        "ProcessingTime"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
-    },
-    "OP70_3": {
-      "locked_parameters": [
-        "ProcessingTime"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Press process-time behavior is represented in the canonical parameter workbook and must be applied consistently across all presses."
-    },
-    "PG70": {
-      "locked_parameters": [
-        "ProcessingTime"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Stage-level OP70 process-time behavior is represented in the canonical parameter workbook and must remain consistent across all presses."
-    },
-    "C1": {
-      "locked_parameters": [
-        "TransportLength"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Physical conveyor length is a fixed design fact."
-    },
-    "OP20": {
-      "locked_parameters": [
-        "TransportLength"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Physical conveyor length is a fixed design fact."
-    },
-    "OP120": {
-      "locked_parameters": [
-        "TransportLength"
-      ],
-      "source_of_truth": "cfs_parameters.xlsx::resources",
-      "reason": "Physical conveyor length is a fixed design fact."
-    }
-  },
+
   "action_rules": {
     "increase_availability": {
       "enabled": true,
@@ -109,7 +62,6 @@
       "allowed_target_types": [
         "ReliabilityCapable"
       ],
-      "supported_profiles": [],
       "max_relative_increase": 0.05,
       "parameter_mapping": [
         "Availability"
@@ -117,13 +69,14 @@
       "hard_constraints": [
         "Resulting availability must not exceed 100%.",
         "For ParallelStage targets, all member machines must be changed consistently.",
-        "Locked parameters and forbidden targets remain non-editable."
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "better maintenance work",
         "improved robot programming"
       ]
     },
+
     "decrease_processing_time": {
       "enabled": true,
       "scope": "whole_process_step",
@@ -132,7 +85,6 @@
         "AssemblyProcess",
         "ParallelStage"
       ],
-      "supported_profiles": [],
       "max_relative_decrease": 0.1,
       "parameter_mapping": [
         "ProcessingTime"
@@ -140,19 +92,19 @@
       "hard_constraints": [
         "The decrease is capped at 10% relative to the current baseline value.",
         "For ParallelStage targets, all member machines must be changed consistently.",
-        "Locked process-time parameters must not be modified."
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "improved robot programming"
       ]
     },
+
     "increase_transport_speed": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
         "TransportCapable"
       ],
-      "supported_profiles": [],
       "max_relative_increase": 0.1,
       "parameter_mapping": [
         "TransportSpeed"
@@ -160,12 +112,14 @@
       "hard_constraints": [
         "Only conveyors with an explicit speed parameter may receive this action.",
         "The operation order must not change.",
-        "Physical conveyor length remains fixed."
+        "Physical conveyor length remains fixed.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "higher conveyor speed"
       ]
     },
+
     "decrease_setup_time": {
       "enabled": true,
       "scope": "whole_process_step",
@@ -174,7 +128,6 @@
         "AssemblyProcess",
         "ParallelStage"
       ],
-      "supported_profiles": [],
       "max_relative_decrease": 0.3,
       "parameter_mapping": [
         "SetupTime"
@@ -182,19 +135,20 @@
       "hard_constraints": [
         "The decrease is capped at 30% relative to the current baseline value.",
         "For ParallelStage targets, all member machines must be changed consistently.",
-        "If setup-time data is externally defined, the change must remain representable in the model."
+        "If setup-time data is externally defined, the change must remain representable in the model.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "SMED project"
       ]
     },
+
     "decrease_down_time": {
       "enabled": true,
       "scope": "whole_process_step",
       "allowed_target_types": [
         "ReliabilityCapable"
       ],
-      "supported_profiles": [],
       "max_relative_decrease": 0.2,
       "parameter_mapping": [
         "MeanTimeToRepair"
@@ -202,12 +156,14 @@
       "hard_constraints": [
         "The decrease is capped at 20% relative to the current baseline value.",
         "For ParallelStage targets, all member machines must be changed consistently.",
-        "Derived availability and MTTR values must remain physically meaningful."
+        "Derived availability and MTTR values must remain physically meaningful.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "more operators monitoring the machines"
       ]
     },
+
     "increase_buffer_capacity": {
       "enabled": true,
       "scope": "buffer_or_storage_object",
@@ -216,7 +172,6 @@
         "InventoryCapable",
         "StorageCapable"
       ],
-      "supported_profiles": [],
       "allowed_targets": [
         "B1",
         "B2",
@@ -234,15 +189,63 @@
       "hard_constraints": [
         "Capacity must remain a positive integer.",
         "Capacity changes must stay within configured scenario limits when such limits are defined.",
-        "The target must be a real storage-like object, not an arbitrary machine."
+        "The target must be a real storage-like object, not an arbitrary machine.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
         "increase buffer capacity",
         "increase FGI capacity"
       ]
     },
-    "add_buffer": {
+
+    "add_parallel_operation": {
       "enabled": true,
+      "scope": "process_step_extension",
+      "allowed_target_types": [
+        "ParallelStage"
+      ],
+      "parameter_mapping": [
+        "NumberOfParallelUnits"
+      ],
+      "hard_constraints": [
+        "The new parallel operation must preserve operation order.",
+        "If applied to an existing ParallelStage, the action is stage-level, not member-isolated.",
+        "The downstream merge point must remain structurally valid.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
+      ],
+      "examples": [
+        "add a parallel operation as an investment measure"
+      ]
+    },
+
+    "decrease_power_level": {
+      "enabled": true,
+      "scope": "whole_process_step",
+      "allowed_target_types": [
+        "EnergyCapable"
+      ],
+      "max_relative_decrease": 0.1,
+      "parameter_mapping": [
+        "WorkingPower",
+        "WaitingPower",
+        "TransitionEnergyPerEvent"
+      ],
+      "hard_constraints": [
+        "The decrease is capped at 10% relative to the current baseline value.",
+        "For ParallelStage targets, all member machines must be changed consistently when the action is stage-level.",
+        "Only parameters that actually exist for the target's energy model may be modified.",
+        "Parameters with kg:isLocked true in the RDF graph must not be modified."
+      ],
+      "examples": [
+        "optimizing setpoints",
+        "implementing energy-saving modes"
+      ]
+    }
+  },
+
+  "deferred_action_rules": {
+    "add_buffer": {
+      "status": "deferred",
       "scope": "topology_extension",
       "compiler_support": "deferred_topology_extension",
       "allowed_target_types": [
@@ -250,7 +253,6 @@
         "InventoryCapable",
         "StorageCapable"
       ],
-      "supported_profiles": [],
       "allowed_insertion_zones": [
         "between existing sequential process steps",
         "before or after bottleneck stages",
@@ -265,50 +267,9 @@
         "add an investment buffer before a constrained stage"
       ]
     },
-    "add_parallel_operation": {
-      "enabled": true,
-      "scope": "process_step_extension",
-      "allowed_target_types": [
-        "ParallelStage"
-      ],
-      "supported_profiles": [],
-      "parameter_mapping": [
-        "NumberOfParallelUnits"
-      ],
-      "hard_constraints": [
-        "The new parallel operation must preserve operation order.",
-        "If applied to an existing ParallelStage, the action is stage-level, not member-isolated.",
-        "The downstream merge point must remain structurally valid."
-      ],
-      "examples": [
-        "add a parallel operation as an investment measure"
-      ]
-    },
-    "decrease_power_level": {
-      "enabled": true,
-      "scope": "whole_process_step",
-      "allowed_target_types": [
-        "EnergyCapable"
-      ],
-      "supported_profiles": [],
-      "max_relative_decrease": 0.1,
-      "parameter_mapping": [
-        "WorkingPower",
-        "WaitingPower",
-        "TransitionEnergyPerEvent"
-      ],
-      "hard_constraints": [
-        "The decrease is capped at 10% relative to the current baseline value.",
-        "For ParallelStage targets, all member machines must be changed consistently when the action is stage-level.",
-        "Only parameters that actually exist for the target's energy model may be modified."
-      ],
-      "examples": [
-        "optimizing setpoints",
-        "implementing energy-saving modes"
-      ]
-    },
+
     "washer_sub_batch_release": {
-      "enabled": true,
+      "status": "deferred",
       "scope": "washer_control_policy",
       "compiler_support": "compound_policy_action",
       "allowed_targets": [
@@ -317,7 +278,6 @@
       "allowed_target_types": [
         "TransportCapable"
       ],
-      "supported_profiles": [],
       "decision_variables": [
         "buffer_capacity",
         "reorder_point",
@@ -336,78 +296,13 @@
       ]
     }
   },
-  "target_overrides": {
-    "C1": {
-      "special_roles": [
-        "passive_transport_conveyor"
-      ],
-      "preferred_actions": [
-        "increase_transport_speed"
-      ],
-      "notes": [
-        "C1 has no modeled failure or energy profile and should only expose transport-speed improvement."
-      ]
-    },
-    "OP20": {
-      "special_roles": [
-        "washer",
-        "high_processing_power_conveyor"
-      ],
-      "preferred_actions": [
-        "increase_availability",
-        "decrease_down_time",
-        "increase_transport_speed",
-        "decrease_power_level",
-        "washer_sub_batch_release"
-      ]
-    },
-    "OP120": {
-      "special_roles": [
-        "curing_conveyor"
-      ],
-      "preferred_actions": [
-        "increase_availability",
-        "decrease_down_time",
-        "increase_transport_speed",
-        "decrease_power_level"
-      ]
-    },
-    "PG70": {
-      "special_roles": [
-        "press_parallel_stage"
-      ],
-      "preferred_actions": [
-        "increase_availability",
-        "decrease_setup_time",
-        "decrease_down_time",
-        "decrease_power_level",
-        "add_parallel_operation"
-      ]
-    },
-    "StoreFGI": {
-      "special_roles": [
-        "finished_goods_inventory"
-      ],
-      "preferred_actions": [
-        "increase_buffer_capacity"
-      ]
-    },
-    "OP100": {
-      "special_roles": [
-        "measuring_station",
-        "defect_scrap_point"
-      ],
-      "notes": [
-        "The project fixes 5% defects at OP100; defect behavior is a scenario fact, not an improvement lever in this action-rule version."
-      ]
-    }
-  },
+
   "notes_for_compiler": {
     "compile_actions_from_profile_and_parameter_facts": true,
     "treat_parallel_stage_as_first_class_target": true,
     "prefer_stage_level_actions_for_parallel_stages": true,
     "disallow_member_isolated_actions_when_stage_scope_rule_exists": true,
-    "respect_parameter_locks_before_generating_action_candidates": true,
+    "respect_rdf_parameter_lock_facts": true,
     "use_graph_parameter_facts_when_available": true,
     "skip_topology_extension_actions_without_insertion_model": true
   }
