@@ -62,8 +62,10 @@ class RDFGraphBuilder:
         self._bind()
 
     def build_from_ir(self, ir: ScenarioIR) -> Graph:
-        self.graph = Graph()
-        self._bind()
+        self.graph = Graph()                                      # 重建 RDF graph，避免复用旧 triples
+        self._bind()                                              # 绑定 kg/scn namespace
+
+        self._simulation_control(ir)                              # 新增：写入 scenario 级仿真控制参数
 
         for x in ir.source_refs:
             self._source_ref(x)
@@ -93,6 +95,38 @@ class RDFGraphBuilder:
         target.parent.mkdir(parents=True, exist_ok=True)
         self.graph.serialize(destination=str(target), format="turtle")
         return target
+
+    def _simulation_control(self, ir: ScenarioIR) -> None:
+        x = ir.simulation_control                         # 读取 ScenarioIR 中的 simulation_control
+        scenario = self._scenario(ir.scenario_id)          # 构造 scenario URI，例如 scn:Scenario_cfs_line
+        control = self._simulation_control_uri(ir.scenario_id)  # 构造 control URI，例如 scn:SimulationControl_cfs_line
+
+        self._type(scenario, KG.Scenario)                  # 声明 scenario 实体类型
+        self._type(control, KG.SimulationControl)           # 声明 simulation control 实体类型
+        self._add(scenario, KG.hasSimulationControl, control)  # scenario 连接到 simulation control
+
+        self._lit(                                         # 写入仿真总时长
+            control,
+            KG.simulationTimeS,
+            Decimal(str(x.simulation_time_s)),
+            XSD.decimal,
+        )
+        self._lit(                                         # 写入 warm-up 时长
+            control,
+            KG.warmUpTimeS,
+            Decimal(str(x.warm_up_time_s)),
+            XSD.decimal,
+        )
+        self._lit(                                         # 写入 replication 次数
+            control,
+            KG.replications,
+            int(x.replications),
+            XSD.integer,
+        )
+
+        source_sheet = x.attributes.get("source_sheet", "")  # 读取来源 sheet，例如 SimulationControl
+        if source_sheet:                                  # 如果 extractor 提供了来源信息
+            self._add(control, KG.hasSourceOfTruth, self._sot(source_sheet))  # 连接到对应 SourceOfTruth
 
     def _source_ref(self, x: IRSourceRef) -> None:
         u = self._sot(x.source_id)
@@ -247,6 +281,9 @@ class RDFGraphBuilder:
         self._add(d, KG.fulfilledFrom, self._node(x.fulfilled_from_node_id))
         self._add(d, KG.deliveredTo, self._node(x.delivered_to_node_id))
         self._add(d, KG.updatesFulfillmentState, self._state(x.fulfillment_state_id))
+        self._lit(p, KG.demandFrequency, x.frequency)
+        self._lit(p, KG.demandIntervalS, Decimal(str(x.demand_interval_s)), XSD.decimal)
+        self._lit(p, KG.demandFrequency, x.frequency)
 
         for vid in x.applies_to_product_variant_ids:
             self._add(p, KG.appliesToProductVariant, self._variant(vid))
@@ -336,6 +373,12 @@ class RDFGraphBuilder:
                     f"{x.fact_id}: product_variant_id is only valid for DemandParameterFact"
                 )
             self._add(u, KG.forDemandProductVariant, self._variant(x.product_variant_id))
+
+    def _scenario(self, x: str) -> URIRef:
+        return SCN[self._safe(f"Scenario_{x}")]            # scenario URI
+
+    def _simulation_control_uri(self, x: str) -> URIRef:
+        return SCN[self._safe(f"SimulationControl_{x}")]   # simulation control URI
 
     def _node(self, x: str) -> URIRef:
         return SCN[self._safe(x)]

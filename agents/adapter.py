@@ -1,6 +1,38 @@
 from openai import OpenAI
 import json
+
 from helpers.other_helpers import retrieve_KPIs, save_model, remove_code_wrappers
+
+
+RDF_BLUEPRINT_RUNTIME_CONTRACT = """
+RDF-only blueprint runtime contract:
+
+The adapted model must preserve the KPI and output interface from the RDF-only utilization blueprint.
+
+Do not remove or rename:
+- run_simulation(seed)
+- build_kpis(...)
+- compute_throughput(...)
+- start_wip_sampling(...)
+- compute_average_wip(...)
+- compute_total_energy_kwh(...)
+- print_required_outputs(mean_kpis, bottleneck_counter)
+- rank_bottlenecks_by_utilization(stage_metrics)
+- the main replication loop
+- the exact marker: === Bottleneck Frequency over runs ===
+
+The adapted model must still print parseable lines for:
+- Produced Parts =
+- Throughput =
+- WIP =
+- Energy =
+- Defects =
+
+If Backlog exists in the original model, preserve Backlog output.
+
+The adaptation instruction may change only the selected target, parameter, or behavior.
+It must not rewrite, remove, or replace the reporting interface.
+"""
 
 
 class Modeladaptor:
@@ -14,7 +46,7 @@ class Modeladaptor:
         final_path,
         multi_agent_setting: bool,
         index_model=0,
-        proposal_record=None,                                                   # 新增：可选 KG/action-space proposal metadata
+        proposal_record=None,
     ):
         print("\nAdapting process:")
 
@@ -23,7 +55,7 @@ class Modeladaptor:
             adapted_code = self._modify_code(
                 original_code,
                 instruction,
-                proposal_record=proposal_record,                                # 新增：把结构化 proposal 传给 Worker
+                proposal_record=proposal_record,
             )
 
         if multi_agent_setting:
@@ -32,7 +64,7 @@ class Modeladaptor:
             instructions = self._operator_analyze_instruction(
                 instruction,
                 original_code,
-                proposal_record=proposal_record,                                # 新增：Instructor 也能看到 proposal 约束
+                proposal_record=proposal_record,
             )
 
             steps = instructions.get("steps", [instruction])
@@ -44,9 +76,9 @@ class Modeladaptor:
                 current_code = self._modify_code(
                     current_code,
                     step,
-                    proposal_record=proposal_record,                            # 新增：每一步都保留 proposal 约束
+                    proposal_record=proposal_record,
                 )
-                current_code = remove_code_wrappers(current_code)               # 新增：避免 code fence 传入下一轮修改
+                current_code = remove_code_wrappers(current_code)
 
             print("Inspector activated:")
             adapted_code = self._inspector(current_code)
@@ -85,8 +117,6 @@ class Modeladaptor:
         model: str = "gpt-4o",
         response_format={"type": "json_object"},
     ):
-        # 新增：如果 action-space 表明这是 stage-level / multi-target 修改，就不要拆分。
-        # 例如 PG70 的动作必须同时作用于 OP70_1、OP70_2、OP70_3。
         if proposal_record and proposal_record.get("expanded_targets"):
             return {"steps": [instruction]}
 
@@ -95,6 +125,7 @@ class Modeladaptor:
             "Consider the following instruction, the provided Python code, and the structured proposal record if provided. "
             "Your goal is to decide if the instruction is compound and, if so, split it into sequential steps. "
             "Do not split a change if the structured proposal record indicates that multiple targets must be changed consistently. "
+            "Do not create steps that modify KPI calculation, output formatting, or the main replication loop unless the proposal record explicitly targets them. "
             "Only output valid JSON with a 'steps' list.\n\n"
             f"Here is my Python code:\n\n```python\n{original_code}\n```\n\n"
             f"Instruction: {instruction}\n\n"
@@ -120,21 +151,6 @@ class Modeladaptor:
         except Exception:
             return {"steps": [instruction]}
 
-    def _inspector(self, code, model: str = "o3-mini"):
-        prompt = (
-            "Please evaluate if the following Python code is correct. "
-            "If it is correct, do nothing. If it is incorrect, please adapt it so that it runs correctly. "
-            "Only answer with the code.\n\n"
-            f"```python\n{code}\n```"
-        )
-
-        resp = self.client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-        )
-
-        return resp.choices[0].message.content
-
     def _modify_code(
         self,
         original_code,
@@ -146,10 +162,32 @@ class Modeladaptor:
             f"Here is my Python code:\n\n```python\n{original_code}\n```\n\n"
             f"Modify it according to this instruction:\n\n{instruction}\n\n"
             f"Structured proposal record:\n{self._proposal_context_block(proposal_record)}\n\n"
+            f"{RDF_BLUEPRINT_RUNTIME_CONTRACT}\n\n"
             "Use the structured proposal record as grounding if it is provided. "
             "Respect the target, parameter, chosen value, expanded targets, and hard constraints. "
+            "Use proposal_record as the authoritative adaptation target when action_id, target, parameter, chosen_value, or expanded_targets are available. "
             "Apply only the requested change and preserve unrelated code. "
+            "Do not rewrite the KPI calculation, main replication loop, or output interface. "
             "Only answer with the code."
+        )
+
+        resp = self.client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+        )
+
+        return resp.choices[0].message.content
+
+    def _inspector(self, code, model: str = "o3-mini"):
+        prompt = (
+            "Please evaluate if the following Python code is correct and preserves the RDF-only blueprint runtime contract. "
+            "If it is correct, do nothing. If it is incorrect, please adapt it so that it runs correctly. "
+            "The code must preserve KPI helper functions, the main replication loop, parseable KPI output, and the bottleneck marker. "
+            "Do not remove or rename run_simulation(), build_kpis(), compute_throughput(), start_wip_sampling(), compute_average_wip(), compute_total_energy_kwh(), print_required_outputs(), or rank_bottlenecks_by_utilization(). "
+            "The adapted model must still print Produced Parts, Throughput, WIP, Energy, Defects, and the exact marker === Bottleneck Frequency over runs ===. "
+            "Only answer with the code.\n\n"
+            f"{RDF_BLUEPRINT_RUNTIME_CONTRACT}\n\n"
+            f"```python\n{code}\n```"
         )
 
         resp = self.client.chat.completions.create(

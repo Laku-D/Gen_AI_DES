@@ -23,6 +23,7 @@ from kg.schema.scenario_ir import (
     IRResource,
     IRScheduleEntry,
     IRSetupTimeModel,
+    IRSimulationControl,                         # 新增：承载仿真时间、warm-up、replication
     IRSourceRef,
     IRTransportBehaviorModel,
     IRVariantFulfillmentState,
@@ -39,6 +40,7 @@ REQUIRED_SHEETS = {
     "production_calendar",
     "defect_rules",
     "parameter_locks",
+    "SimulationControl",                         # 新增：仿真控制参数必须来自 Excel
 }
 
 SOURCE_SHEETS = REQUIRED_SHEETS | {"setup_times_long", "source_traceability", "schema_values"}
@@ -140,6 +142,7 @@ class ParameterIRExtractor:
         self.defect_rules = _read(self.path, "defect_rules")
         self.parameter_locks = _read(self.path, "parameter_locks")
         self.setup_times = _read(self.path, "setup_times_long")
+        self.simulation_control = _read(self.path, "SimulationControl")                # 新增：读取仿真控制 sheet
 
         self.locks = {
             (_text(r.get("owner_id")), _text(r.get("parameter_name"))): _bool(r.get("is_locked"), True)
@@ -150,6 +153,7 @@ class ParameterIRExtractor:
     def extract(self) -> ScenarioIR:
         ir = ScenarioIR(
             scenario_id=self.scenario["scenario_id"],
+            simulation_control=self._simulation_control(),                              # 新增：把 Excel 参数注入 IR
             business_notes=list(self.scenario.get("builder_notes", [])),
             metadata={
                 "input_mode": self.scenario.get("input_mode", "parameter"),
@@ -212,6 +216,44 @@ class ParameterIRExtractor:
         if not path.exists():
             raise FileNotFoundError(f"Parameter workbook not found: {path}")
         return str(path.resolve())
+
+    def _simulation_control(self) -> IRSimulationControl:
+        values = {
+            _text(r.get("parameter")): r.get("value")
+            for r in self.simulation_control
+            if _text(r.get("parameter"))
+        }
+
+        required = {"simulation_time_s", "warm_up_time_s", "replications"}
+        missing = required - set(values)
+        if missing:
+            raise ValueError(f"SimulationControl is missing required parameters: {sorted(missing)}")
+
+        simulation_time_s = _float(values.get("simulation_time_s"))
+        warm_up_time_s = _float(values.get("warm_up_time_s"))
+        replications = _int(values.get("replications"))
+
+        if simulation_time_s is None or simulation_time_s <= 0:
+            raise ValueError("SimulationControl.simulation_time_s must be greater than 0")
+
+        if warm_up_time_s is None or warm_up_time_s < 0:
+            raise ValueError("SimulationControl.warm_up_time_s must be greater than or equal to 0")
+
+        if warm_up_time_s >= simulation_time_s:
+            raise ValueError("SimulationControl.warm_up_time_s must be smaller than simulation_time_s")
+
+        if replications is None or replications <= 0:
+            raise ValueError("SimulationControl.replications must be a positive integer")
+
+        return IRSimulationControl(
+            simulation_time_s=simulation_time_s,
+            warm_up_time_s=warm_up_time_s,
+            replications=replications,
+            attributes={
+                "source_sheet": "SimulationControl",
+                "parameter_keys": sorted(values),
+            },
+        )
 
     def _locked(self, owner: str, parameter: str) -> bool:
         return self.locks.get((owner, parameter), True)
@@ -511,25 +553,42 @@ class ParameterIRExtractor:
 
     def _demand_policy_objects(self) -> List[IRDemandPolicy]:
         pid = self._single_policy_id()
-        demand_facts = [
-            IRParameterFact(
-                fact_id=f"{pid}_{_safe(_text(r.get('product_variant_id')))}_AverageDemandQuantityFact",
-                parameter_fact_class="DemandParameterFact",
-                parameter_type="AverageDemandQuantity",
-                numeric_value=float(_float(r.get("average_weekly_demand")) or 0.0),
-                unit="parts/week",
-                is_locked=self._locked(pid, "average_weekly_demand"),
-                source_ref_id="demand_variants",
-                product_variant_id=_text(r.get("product_variant_id")),
-                attributes={"source_sheet": "demand_variants"},
+        demand_facts: List[IRParameterFact] = []
+
+        for r in self.demand_variants:
+            variant_id = _text(r.get("product_variant_id"))
+            if not variant_id:
+                continue
+
+            quantity = _float(r.get("average_demand_quantity_per_interval"))
+            if quantity is None:
+                raise ValueError(f"{variant_id}: average_demand_quantity_per_interval is required")
+
+            demand_facts.append(
+                IRParameterFact(
+                    fact_id=f"{pid}_{_safe(variant_id)}_AverageDemandQuantityFact",
+                    parameter_fact_class="DemandParameterFact",
+                    parameter_type="AverageDemandQuantity",
+                    numeric_value=float(quantity),
+                    unit=_text(r.get("unit"), "parts/interval"),
+                    is_locked=self._locked(variant_id, "average_demand_quantity_per_interval"),
+                    source_ref_id="demand_variants",
+                    product_variant_id=variant_id,
+                    attributes={
+                        "source_sheet": "demand_variants",
+                        "source_column": "average_demand_quantity_per_interval",
+                    },
+                )
             )
-            for r in self.demand_variants
-            if _text(r.get("product_variant_id"))
-        ]
 
         out: List[IRDemandPolicy] = []
         for r in self.demand_policies:
             policy_id = _text(r.get("policy_id"))
+
+            demand_interval_s = _float(r.get("demand_interval_s"))
+            if demand_interval_s is None or demand_interval_s <= 0:
+                raise ValueError(f"{policy_id}: demand_interval_s must be greater than 0")
+
             facts = [
                 self._num(policy_id, "variation_min_factor", "DemandParameterFact", "DemandVariationMinFactor", "ratio", float(_float(r.get("variation_min_factor")) or 1.0), "demand_policies"),
                 self._num(policy_id, "variation_max_factor", "DemandParameterFact", "DemandVariationMaxFactor", "ratio", float(_float(r.get("variation_max_factor")) or 1.0), "demand_policies"),
@@ -543,7 +602,8 @@ class ParameterIRExtractor:
                 fulfilled_from_node_id=_text(r.get("fulfilled_from_node_id")),
                 delivered_to_node_id=_text(r.get("delivered_to_node_id")),
                 fulfillment_state_id=_text(r.get("fulfillment_state_id")),
-                frequency=_text(r.get("frequency"), "weekly"),
+                frequency=_text(r.get("frequency"), "periodic"),
+                demand_interval_s=demand_interval_s,
                 applies_to_product_variant_ids=self._variants_by_policy().get(policy_id, []),
                 parameter_facts=facts,
                 attributes={"source_sheet": "demand_policies"},

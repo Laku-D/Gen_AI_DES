@@ -22,7 +22,7 @@ class Modeloptimizer:
             )
 
         print("\nLooking for solutions:")
-        suggestions = self._suggest_improvements(                               # 保留：Nils 原版自由生成建议模式
+        suggestions = self._suggest_improvements(                               # 保留：原版自由生成建议模式
             model_code,
             "\n".join(bottlenecks),
         )

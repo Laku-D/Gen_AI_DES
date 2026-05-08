@@ -1,0 +1,31 @@
+{
+  "scenario_id": "cfs_line_simple",
+  "input_mode": "parameter",
+  "description": "Simplified CFS line industrial scenario for system testing; identical to cfs_line except only product variant V1 is retained.",
+  "data_sources": {
+    "parameter_workbook_path": ".\\data\\cfs\\cfs_parameters_simple.xlsx"
+  },
+  "pipeline": {
+    "ir_extractor": "kg.extractors.parameter_ir_extractor:extract_parameter_ir"
+  },
+  "blueprints": {
+    "active_path": ".\\blueprints\\Blueprint active.py",
+    "utilization_path": ".\\blueprints\\Blueprint utilization.py",
+    "utilization_rdf_path": ".\\blueprints\\Blueprint utilization_rdf.py"
+  },
+  "builder_inputs": {
+    "buffers_info_path": ".\\data\\cfs_inputs\\cfs_buffers_info.txt",
+    "defect_info_path": ".\\data\\cfs_inputs\\cfs_defect_info.txt",
+    "cpd_info_path": ".\\data\\cfs_inputs\\cfs_cpd_info.txt"
+  },
+  "kg": {
+    "enabled": true,
+    "builder_grounding_enabled": true,
+    "ontology_path": ".\\kg\\ontology\\production_system_ontology.ttl",
+    "rules_path": ".\\kg\\rules\\cfs_action_rules_simple.json"
+  },
+  "artifacts": {
+    "default_run_dir": ".\\runs\\cfs_line_simple"
+  },
+  "builder_notes": []
+}

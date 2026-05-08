@@ -294,6 +294,44 @@ def _sequence_text(g: Graph) -> str:                                            
     return "\n".join(lines)                                                                 # 返回完整 sequence_text
 
 
+def _simulation_control(g: Graph) -> dict[str, Any]:
+    controls = [x for x in g.subjects(RDF.type, KG.SimulationControl) if isinstance(x, URIRef)]
+
+    if len(controls) != 1:
+        raise ValueError(f"Expected exactly one SimulationControl node, found {len(controls)}.")
+
+    control = controls[0]
+
+    simulation_time_s = _lit(g, control, KG.simulationTimeS)
+    warm_up_time_s = _lit(g, control, KG.warmUpTimeS)
+    replications = _lit(g, control, KG.replications)
+
+    if not simulation_time_s:
+        raise ValueError("SimulationControl is missing kg:simulationTimeS.")
+    if not warm_up_time_s:
+        raise ValueError("SimulationControl is missing kg:warmUpTimeS.")
+    if not replications:
+        raise ValueError("SimulationControl is missing kg:replications.")
+
+    return {
+        "simulation_time_s": float(simulation_time_s),
+        "warm_up_time_s": float(warm_up_time_s),
+        "replications": int(replications),
+    }
+
+
+def _simulation_control_rules(g: Graph) -> list[str]:
+    control = _simulation_control(g)
+
+    return [
+        "Simulation control:",
+        f"- SIM_TIME must be {_fmt(str(control['simulation_time_s']))} seconds.",
+        f"- WARM_UP must be {_fmt(str(control['warm_up_time_s']))} seconds.",
+        f"- RUNS must be {control['replications']}.",
+        "- The generated model must define SIM_TIME, WARM_UP, and RUNS from these values.",
+        "- The main execution loop must use RUNS; do not invent another replication count.",
+    ]
+
 def _source_summary(g: Graph, data_graph_path: str | Path) -> dict[str, Any]:                # 生成 RDF 图来源和规模摘要
     node_type_counts = Counter()                                                            # 用于统计各类 FlowNode 数量
 
@@ -309,6 +347,7 @@ def _source_summary(g: Graph, data_graph_path: str | Path) -> dict[str, Any]:   
         "input_mode": "rdf_graph",                                                          # 说明现在 Builder 输入来自 RDF graph
         "mode_name": "rdf graph mode",                                                      # 友好显示名
         "data_graph_path": str(Path(data_graph_path).resolve()),                            # 当前 run-local RDF 图路径
+        "simulation_control": _simulation_control(g),
         "flow_node_count": sum(node_type_counts.values()),                                  # FlowNode 总数
         "resource_count": len(list(g.subjects(RDF.type, KG.Resource))),                     # Resource 总数
         "flow_edge_count": len(list(g.triples((None, KG.feedsInto, None)))),                # feedsInto 边数量
@@ -396,44 +435,72 @@ def _defect_rules(g: Graph, stages: list[dict[str, Any]], outgoing: dict[str, li
     return lines                                                                            # 返回 defect 规则
 
 
-def _demand_rules(g: Graph) -> list[str]:                                                   # 生成 demand / FGI / backlog 规则
-    lines = []                                                                              # 存储输出行
+def _demand_rules(g: Graph) -> list[str]:
+    lines = []
 
-    for node in sorted(g.subjects(RDF.type, KG.DemandNode), key=_id):                       # 遍历所有 DemandNode
-        if not isinstance(node, URIRef):                                                    # 只处理 URIRef
-            continue                                                                        # 否则跳过
+    for node in sorted(g.subjects(RDF.type, KG.DemandNode), key=_id):
+        if not isinstance(node, URIRef):
+            continue
 
-        node_id = _id(node)                                                                 # DemandNode ID，例如 Demand1
-        policy = _uri(g, node, KG.hasDemandPolicy)                                          # DemandNode 对应 DemandPolicy
-        fgi = _id(_uri(g, node, KG.fulfilledFrom))                                          # 从哪个 FGI 履约
-        sink = _id(_uri(g, node, KG.deliveredTo))                                           # 交付到哪个 sink
+        node_id = _id(node)
+        policy = _uri(g, node, KG.hasDemandPolicy)
+        fgi = _id(_uri(g, node, KG.fulfilledFrom))
+        sink = _id(_uri(g, node, KG.deliveredTo))
 
-        lines.append(f"Demand {node_id}: fulfilled_from={fgi}; delivered_to={sink}.")       # 写明履约来源和交付去向
-        lines.append(f"- {node_id}: remove finished objects from {fgi} using Store.get().") # 要求从 FGI Store 取对象
-        lines.append(f"- {node_id}: track unmet demand as numeric backlog.")                # 要求 backlog 是数值状态
+        frequency = _lit(g, policy, KG.demandFrequency) if policy is not None else ""
+        demand_interval_s = _lit(g, policy, KG.demandIntervalS) if policy is not None else ""
 
-        if policy is None:                                                                  # 如果没有 DemandPolicy
-            continue                                                                        # 跳过 variant demand 提取
+        lines.append(
+            f"Demand {node_id}: fulfilled_from={fgi}; delivered_to={sink}; "
+            f"frequency={frequency}; demand_interval_s={_fmt(demand_interval_s)}."
+        )
+        lines.append(
+            f"- {node_id}: implement scheduled batch demand using demand_interval_s as the event interval."
+        )
+        lines.append(
+            f"- {node_id}: trigger demand only at scheduled demand events, not by continuous polling."
+        )
+        lines.append(
+            f"- {node_id}: backlog increases only by unmet scheduled demand quantity at demand events."
+        )
+        lines.append(
+            f"- {node_id}: do not increase backlog just because {fgi} is temporarily empty between demand events."
+        )
 
-        quantities = []                                                                     # 存储 variant demand 文本
+        if policy is None:
+            continue
 
-        for fact in g.objects(policy, KG.hasParameterFact):                                 # 遍历 DemandPolicy 的 ParameterFact
-            if not isinstance(fact, URIRef):                                                # 只处理 URIRef
-                continue                                                                    # 否则跳过
+        policy_params = _param_facts(g, policy)
+        if policy_params:
+            lines.append(
+                f"- {node_id}: demand_policy_params="
+                f"variation_min_factor={policy_params.get('DemandVariationMinFactor', '')}, "
+                f"variation_max_factor={policy_params.get('DemandVariationMaxFactor', '')}, "
+                f"backlog_allowed={policy_params.get('BacklogAllowed', '')}, "
+                f"must_eventually_fulfill={policy_params.get('MustEventuallyFulfill', '')}."
+            )
 
-            if _id(_uri(g, fact, KG.hasParameterType)) != "AverageDemandQuantity":          # 只读取 AverageDemandQuantity
-                continue                                                                    # 其他 demand 参数跳过
+        quantities = []
 
-            variant = _id(_uri(g, fact, KG.forDemandProductVariant))                         # 读取该 demand fact 对应哪个 ProductVariant
-            quantity = _fmt(_value(g, fact))                                                # 读取并格式化 demand 数量
+        for fact in g.objects(policy, KG.hasParameterFact):
+            if not isinstance(fact, URIRef):
+                continue
 
-            if variant and quantity:                                                        # 如果 variant 和数量都存在
-                quantities.append(f"{variant}={quantity}")                                  # 形成 V1=6300 这样的文本
+            if _id(_uri(g, fact, KG.hasParameterType)) != "AverageDemandQuantity":
+                continue
 
-        if quantities:                                                                      # 如果读到了 variant demand
-            lines.append(f"- {node_id}: variant_demands={', '.join(sorted(quantities))}.")  # 加入 demand 规则输出
+            variant = _id(_uri(g, fact, KG.forDemandProductVariant))
+            quantity = _fmt(_value(g, fact))
 
-    return lines                                                                            # 返回 demand 规则
+            if variant and quantity:
+                quantities.append(f"{variant}={quantity}")
+
+        if quantities:
+            lines.append(
+                f"- {node_id}: variant_demands_per_interval={', '.join(sorted(quantities))}."
+            )
+
+    return lines
 
 
 def _flow_rules(outgoing: dict[str, list[str]], incoming: dict[str, list[str]]) -> list[str]:  # 生成完整 flow 规则
@@ -463,6 +530,7 @@ def _grounding_summary(g: Graph) -> str:                                        
 
     sections = [                                                                            # 定义需要拼接的 contract 小节
         ["Builder grounding contract:"],                                                    # 标题
+        _simulation_control_rules(g),
         _process_rules(stages),                                                             # 通用 process type 规则
         _assembly_rules(stages, incoming, outgoing),                                        # 具体 assembly stage 规则
         _parallel_rules(stages),                                                            # 具体 parallel stage 规则
@@ -494,6 +562,7 @@ def compile_builder_inputs_from_graph(data_graph_path: str | Path) -> dict[str, 
     return {                                                                                # 返回 Builder 输入字典
         "stations_md": _stations_md(graph),                                                 # 从 RDF 生成 stations_md
         "sequence_text": _sequence_text(graph),                                             # 从 RDF 生成 sequence_text
+        "simulation_control": _simulation_control(graph),
         "source_summary": _source_summary(graph, path),                                     # 从 RDF 生成 source_summary
         "builder_grounding_summary": _grounding_summary(graph),                             # 从 RDF 生成 Builder grounding contract
     }

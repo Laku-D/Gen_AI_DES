@@ -33,7 +33,7 @@ client = OpenAI()                                                              #
 
 # ------------------------------------------------------------------
 # 新增：构建本轮实验的 run-local RDF graph
-# 作用：替代 Nils 原版中的 eventlog -> metrics 输入准备方式
+# 作用：替代原版中的 eventlog -> metrics 输入准备方式
 # ------------------------------------------------------------------
 def build_run_graph(scenario_loader: ScenarioLoader, scenario: dict, final_path: str | Path) -> dict:
     kg_cfg = scenario.get("kg", {})
@@ -61,7 +61,7 @@ def build_run_graph(scenario_loader: ScenarioLoader, scenario: dict, final_path:
 
 # ------------------------------------------------------------------
 # 新增：编译 KG-derived action space
-# 作用：在 Nils 原版 optimizer 之前加入 KG 约束与候选动作空间
+# 作用：在原版 optimizer 之前加入 KG 约束与候选动作空间
 # ------------------------------------------------------------------
 def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
     kg_cfg = scenario.get("kg", {})
@@ -108,7 +108,7 @@ def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
 
 # ------------------------------------------------------------------
 # 新增：标准化 optimizer 输出
-# 作用：兼容 Nils 原版的简单 step_list，也兼容当前 KG action-space 的结构化 proposal
+# 作用：兼容原版的简单 step_list，也兼容当前 KG action-space 的结构化 proposal
 # ------------------------------------------------------------------
 def normalize_optimizer_output(suggestions):
     proposal_records = []
@@ -199,28 +199,30 @@ def normalize_optimizer_output(suggestions):
 
 
 # ------------------------------------------------------------------
-# 修改：保留 Nils 原版的 blueprint 选择逻辑，但路径从 scenario 配置读取
+# 修改：保留原版的 blueprint 选择逻辑，但路径从 scenario 配置读取
 # ------------------------------------------------------------------
 def choose_blueprint(scenario: dict) -> str:
     manual_bottleneck = input(
-        "Do you want to work with the utilization for bottleneck analysis (type 1) "
-        "or the active period (type 2)? Enter 1 or 2 "
+        "Do you want to work with the utilization for bottleneck analysis (type 1), "
+        "the active period (type 2), or the RDF-only utilization blueprint (type 3)? "
+        "Enter 1, 2, or 3 "
     ).strip().lower()
 
     if manual_bottleneck == "1":
         path = scenario["blueprints"]["utilization_path"]
     elif manual_bottleneck == "2":
         path = scenario["blueprints"]["active_path"]
+    elif manual_bottleneck == "3":
+        path = scenario["blueprints"]["utilization_rdf_path"]
     else:
-        raise IndexError("Please enter 1 or 2.")
+        raise IndexError("Please enter 1, 2, or 3.")
 
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
 
-
 # ------------------------------------------------------------------
 # 新增：从 scenario 配置生成 builder manual_note
-# 作用：保留 Nils 原版 manual_note 机制，但不再把说明硬编码在 main.py 里
+# 作用：保留原版 manual_note 机制，但不再把说明硬编码在 main.py 里
 # ------------------------------------------------------------------
 def make_manual_note(scenario: dict) -> str:
     notes = scenario.get("builder_notes", [])
@@ -236,7 +238,7 @@ def make_manual_note(scenario: dict) -> str:
 
 # ------------------------------------------------------------------
 # 新增：打印 RDF-derived 输入摘要
-# 作用：对应 Nils 原版中的 print(stations_md) 和 print(sequence_text)
+# 作用：对应原版中的 print(stations_md) 和 print(sequence_text)
 # ------------------------------------------------------------------
 def print_source_inputs(scenario_id: str, source_summary: dict, stations_md: str, sequence_text: str) -> None:
     print(f"Using scenario: {scenario_id}")
@@ -254,14 +256,14 @@ def print_source_inputs(scenario_id: str, source_summary: dict, stations_md: str
 def main():
     # ------------------------------------------------------------------
     # 1. Runtime setup
-    # 对应 Nils 原版 main 开始前的环境准备；这里只是把日志和图像保存工具模块化
+    # 对应原版 main 开始前的环境准备；这里只是把日志和图像保存工具模块化
     # ------------------------------------------------------------------
     setup_logging()                                                            # 新增：根据 GENAI_DES_LOG_FILE 写日志
     patch_matplotlib_show_for_autosave()                                        # 新增：根据 GENAI_DES_FIG_DIR 自动保存 matplotlib 图
 
     # ------------------------------------------------------------------
     # 2. Input preparation
-    # Nils 原版：
+    # 原版：
     #   eventlog.load -> preprocess -> metrics.compute -> to_sequence_text
     # 当前项目：
     #   scenario -> ScenarioIR -> RDF graph -> stations_md / sequence_text
@@ -285,8 +287,10 @@ def main():
 
     action_space_payload = compile_action_space(scenario, final_path)           # 新增：编译 KG-derived action space
 
-    builder_inputs = compile_builder_inputs_from_graph(                         # 新增：从 RDF graph 生成 Builder 输入
-        scenario["kg"]["data_graph_path"]
+    run_data_graph_path = scenario["kg"]["data_graph_path"]                     # 新增：本轮 run-local RDF graph 路径，供 RDF-only Builder 使用
+
+    builder_inputs = compile_builder_inputs_from_graph(                         # 新增：从 RDF graph 生成日志/调试用输入摘要
+        run_data_graph_path
     )
     aux_inputs = load_builder_text_inputs(scenario)                             # 新增：读取 CPD 等辅助输入
 
@@ -300,19 +304,16 @@ def main():
 
     # ------------------------------------------------------------------
     # 3. Blueprint selection and initial model generation
-    # 对应 Nils 原版：选择 blueprint，然后调用 ModelBuilder.build()
+    # 对应原版：选择 blueprint，然后调用 ModelBuilder.build()
     # ------------------------------------------------------------------
     blueprint_code = choose_blueprint(scenario)                                 # 修改：保留人工选择，但 blueprint 路径来自 scenario
+    manual_note = make_manual_note(scenario)                                    # 新增：从 scenario 配置生成 Builder manual note
 
     builder = ModelBuilder(client)
-    model_code = builder.build(
+    model_code = builder.build(                                                 # 修改：RDF-only Builder 只接收 blueprint + RDF graph
         blueprint_code=blueprint_code,
-        stations_table_md=stations_md,
-        sequence_text=sequence_text,
-        buffers="",                                                            # 修改：buffer 信息已经由 RDF-derived stations_md / grounding 提供
-        defects="",                                                            # 修改：defect 信息已经由 RDF-derived grounding 提供
-        manual_note=make_manual_note(scenario),                                # 修改：manual_note 从 scenario 配置生成
-        builder_grounding_summary=builder_grounding_summary,                    # 新增：把 KG grounding 信息传给当前项目的 Builder
+        data_graph_path=run_data_graph_path,
+        manual_note=manual_note,
     )
 
     clean_initial_model = remove_code_wrappers(model_code)
@@ -321,7 +322,7 @@ def main():
 
     # ------------------------------------------------------------------
     # 4. Manual adaptation
-    # 对应 Nils 原版：允许人工手动修正 initial_model.py
+    # 对应原版：允许人工手动修正 initial_model.py
     # ------------------------------------------------------------------
     manual = input("Do you want to manually edit the initial model before proceeding? (y/n): ").strip().lower()
 
@@ -336,7 +337,7 @@ def main():
 
     # ------------------------------------------------------------------
     # 5. Baseline KPI retrieval
-    # 对应 Nils 原版：运行 initial model 并获取 baseline KPI
+    # 对应原版：运行 initial model 并获取 baseline KPI
     # ------------------------------------------------------------------
     kpis_original = retrieve_KPIs(clean_initial_model, "Original model")
 
@@ -346,7 +347,7 @@ def main():
 
     # ------------------------------------------------------------------
     # 6. Optimizer proposal generation
-    # Nils 原版：optimizer.optimize(model_code=clean_initial_model)
+    # 原版：optimizer.optimize(model_code=clean_initial_model)
     # 当前项目：额外传入 KG-derived action_space，约束和 grounding 优化建议
     # ------------------------------------------------------------------
     optimizer = Modeloptimizer(client)
@@ -395,14 +396,14 @@ def main():
 
     # ------------------------------------------------------------------
     # 7. CPD safety check
-    # 对应 Nils 原版：检查建议是否触碰 critical process definitions
+    # 对应原版：检查建议是否触碰 critical process definitions
     # ------------------------------------------------------------------
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
     # ------------------------------------------------------------------
     # 8. Model adaptation loop
-    # 对应 Nils 原版：每条建议生成一个 adapted model
+    # 对应原版：每条建议生成一个 adapted model
     # ------------------------------------------------------------------
     for idx, record in enumerate(proposal_records, start=1):
         adaptor = Modeladaptor(client)
@@ -422,7 +423,7 @@ def main():
 
     # ------------------------------------------------------------------
     # 9. Evaluation and visualization
-    # 对应 Nils 原版：Evaluator 总结结果，然后 visualize_results，最后 plt.show()
+    # 对应原版：Evaluator 总结结果，然后 visualize_results，最后 plt.show()
     # ------------------------------------------------------------------
     evaluator = Evaluater(client)
     print(evaluator.evaluate(results))
