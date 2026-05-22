@@ -113,6 +113,7 @@ class ScenarioLoader:                                                           
         self._require(scenario, "input_mode", scenario_id)                               # 顶层必须有 input_mode
         self._require_section(scenario, "pipeline", ["ir_extractor"], scenario_id)        # pipeline 必须有 ir_extractor
         self._require_section(scenario, "blueprints", ["active_path", "utilization_path"], scenario_id)  # 必须有两份 blueprint
+        self._validate_simulation_control(scenario, scenario_id)                         # simulation_control 只允许来自 scenario JSON
 
         if input_mode == "parameter":                                                    # parameter 模式
             self._require_section(scenario, "data_sources", ["parameter_workbook_path"], scenario_id)  # 必须有 workbook 路径
@@ -141,6 +142,43 @@ class ScenarioLoader:                                                           
         for key, value in scenario.get("builder_inputs", {}).items():                    # 遍历辅助文本路径
             if isinstance(value, str) and key.endswith("_path") and value:                # 只检查非空 *_path 字段
                 self._exists(value, scenario_id, f"builder_inputs.{key}")                 # 检查辅助文本文件存在
+
+
+    def _validate_simulation_control(self, scenario: dict[str, Any], scenario_id: str) -> None:  # 校验 JSON 中的仿真运行控制参数
+        payload = scenario.get("simulation_control")                                      # 仿真控制必须由 scenario JSON 显式提供
+
+        if not isinstance(payload, dict):                                                  # 缺失或类型不正确
+            raise ValueError(f"Scenario '{scenario_id}' is missing section 'simulation_control'.")
+
+        required = ("simulation_time_s", "warm_up_time_s", "replications")               # Builder runtime contract 必需字段
+        missing = [key for key in required if key not in payload or payload[key] in (None, "")]
+        if missing:
+            raise ValueError(f"Scenario '{scenario_id}' is missing simulation_control fields: {missing}.")
+
+        try:
+            simulation_time_s = float(payload["simulation_time_s"])                       # 仿真总时长，单位秒
+            warm_up_time_s = float(payload["warm_up_time_s"])                             # warm-up 时长，单位秒
+            replications = int(payload["replications"])                                  # replication 次数
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Scenario '{scenario_id}' has invalid numeric values in simulation_control."
+            ) from exc
+
+        if simulation_time_s <= 0:
+            raise ValueError(f"Scenario '{scenario_id}' simulation_control.simulation_time_s must be greater than 0.")
+
+        if warm_up_time_s < 0:
+            raise ValueError(f"Scenario '{scenario_id}' simulation_control.warm_up_time_s must be greater than or equal to 0.")
+
+        if warm_up_time_s >= simulation_time_s:
+            raise ValueError(f"Scenario '{scenario_id}' simulation_control.warm_up_time_s must be smaller than simulation_time_s.")
+
+        if replications <= 0:
+            raise ValueError(f"Scenario '{scenario_id}' simulation_control.replications must be a positive integer.")
+
+        payload["simulation_time_s"] = simulation_time_s                                  # 规范化类型，后续 runtime_block 直接使用
+        payload["warm_up_time_s"] = warm_up_time_s                                        # 规范化类型
+        payload["replications"] = replications                                            # 规范化类型
 
     def _require(self, obj: dict[str, Any], key: str, scenario_id: str) -> None:           # 要求 dict 有某个非空 key
         if key not in obj or obj[key] in (None, ""):                                      # key 缺失或为空

@@ -7,104 +7,73 @@ class Modeloptimizer:
     def __init__(self, client: OpenAI):
         self.client = client
 
-    def optimize(self, model_code: str, action_space=None):                     # 修改：比 Nils 原版多一个可选 action_space
+    def optimize(self, model_code: str, action_space=None):
+        """
+        Nils-style optimizer with KG action-space grounding.
+
+        Flow:
+        1. Run the current model_code.
+        2. Extract lines after "=== Bottleneck Frequency over runs ===".
+        3. Ask the LLM to choose executable natural-language modification suggestions
+           from the KG-derived action space and include the executable range.
+        """
         print("\nOptimizer activated:")
         print("\nLooking for bottlenecks:")
-
         bottlenecks = self._extract_bottlenecks(model_code)
         print(f"\nBottlenecks: {bottlenecks}")
 
-        if action_space:                                                        # 新增：如果 main 传入 KG-derived action_space，就使用 KG 约束模式
-            print("\nSelecting actions from KG-derived action space:")
-            return self._suggest_improvements_from_action_space(
-                bottlenecks=bottlenecks,
-                action_space=action_space,
-            )
-
         print("\nLooking for solutions:")
-        suggestions = self._suggest_improvements(                               # 保留：原版自由生成建议模式
-            model_code,
-            "\n".join(bottlenecks),
+        suggestions = self._suggest_improvements(
+            model_code=model_code,
+            results_bottleneck="\n".join(bottlenecks),
+            action_space=action_space,
         )
-        return suggestions
+        return self._normalize_output(suggestions)
 
     def _suggest_improvements(
         self,
         model_code,
         results_bottleneck,
+        action_space=None,
         model="gpt-4o",
         response_format={"type": "json_object"},
     ):
-        prompt = (
-            "Please name 3 specific implementable instructions to improve the system. "
-            "These should be short and concise statements, e.g. Increase the buffer size of X to 40. "
-            "They should be easily implementable with the existing model. "
-            f"Here is my Python code:\n\n```python\n{model_code}\n```\n\n"
-            f"Here are the results of the bottleneck analysis:\n\n{results_bottleneck}\n"
-            "Only answer with the instructions in a json format."
-        )
-
-        resp = self.client.chat.completions.create(
-            model=model,
-            response_format=response_format,
-            messages=[{"role": "user", "content": prompt}],
-        )
-
-        try:
-            operator_output = resp.choices[0].message.content.strip()
-            instructions_json = json.loads(operator_output)
-            return instructions_json
-        except Exception:
-            raise
-
-    def _suggest_improvements_from_action_space(                                # 新增：KG 模式，只允许从 action_space 中选 action
-        self,
-        bottlenecks,
-        action_space,
-        model="gpt-4o",
-        response_format={"type": "json_object"},
-    ):
-        actions = action_space.get("actions", [])
-
-        if not actions:
-            raise ValueError("No valid actions found in action_space.")
-
-        compact_actions = []
-
-        for action in actions:
-            compact_actions.append(
-                {
-                    "action_id": action.get("action_id"),
-                    "action_type": action.get("action_type"),
-                    "target": action.get("target"),
-                    "target_type": action.get("target_type"),
-                    "parameter": action.get("parameter"),
-                    "value_domain": action.get("value_domain", {}),
-                    "expanded_targets": action.get("expanded_targets", []),
-                    "hard_constraints": action.get("hard_constraints", []),
-                    "repair_hints": action.get("repair_hints", []),
-                }
-            )
+        action_space_obj = self._load_action_space(action_space)
+        action_space_text = json.dumps(action_space_obj, ensure_ascii=False, indent=2, default=str)
 
         prompt = (
-            "Please select 3 specific implementable improvement actions from the provided KG-derived action space. "
-            "Use the bottleneck analysis to prioritize actions. "
-            "You must only select actions from the provided list. "
-            "Do not invent new actions, targets, parameters, or constraints.\n\n"
-            f"Bottleneck analysis:\n\n{chr(10).join(bottlenecks)}\n\n"
-            f"Candidate actions:\n\n{json.dumps(compact_actions, ensure_ascii=False, indent=2)}\n\n"
-            "Only answer in valid JSON with this format:\n"
+            "Please propose exactly 3 specific implementable natural-language modification suggestions "
+            "to improve the simulation model.\n\n"
+            "You must follow this process:\n"
+            "1. Use the model output bottleneck lines to identify relevant bottleneck targets.\n"
+            "2. Search the provided KG-derived action space for executable actions related to those bottlenecks.\n"
+            "3. Select only actions that exist in the action space. Do not invent targets, parameters, action types, or ranges.\n"
+            "4. For each suggestion, include the executable range or allowed relative change from the action space.\n"
+            "5. The final instruction must be a concise natural-language instruction that the Adapter can implement.\n\n"
+            "Do not change the Required KPI/output contract. "
+            "Do not add ontology-observable reporting to the final output.\n\n"
+            "Return only valid JSON in exactly this schema:\n"
             "{\n"
-            '  "selected_actions": [\n'
-            "    {\n"
-            '      "action_id": "...",\n'
-            '      "chosen_value": null,\n'
-            '      "justification": "...",\n'
-            '      "generated_instruction": "..."\n'
-            "    }\n"
+            '  "instructions": [\n'
+            '    "Natural-language instruction 1",\n'
+            '    "Natural-language instruction 2",\n'
+            '    "Natural-language instruction 3"\n'
             "  ],\n"
-            '  "instructions": ["..."]\n'
-            "}"
+            '  "proposal_records": [\n'
+            "    {\n"
+            '      "instruction": "Natural-language instruction 1",\n'
+            '      "action_id": "action id from action_space",\n'
+            '      "action_type": "action type from action_space",\n'
+            '      "target": "target from action_space",\n'
+            '      "parameter": "parameter from action_space",\n'
+            '      "executable_range": "plain-language allowed range from action_space",\n'
+            '      "rationale": "short rationale based on bottleneck lines"\n'
+            "    }\n"
+            "  ]\n"
+            "}\n\n"
+            f"Here is my Python code:\n\n```python\n{model_code}\n```\n\n"
+            f"Here are the results of the bottleneck analysis:\n\n{results_bottleneck}\n\n"
+            f"Here is the KG-derived action space:\n\n```json\n{action_space_text}\n```"
         )
 
         resp = self.client.chat.completions.create(
@@ -114,94 +83,140 @@ class Modeloptimizer:
         )
 
         try:
-            operator_output = resp.choices[0].message.content.strip()
-            selected_json = json.loads(operator_output)
+            return json.loads(resp.choices[0].message.content.strip())
         except Exception:
             raise
-
-        action_by_id = {
-            action["action_id"]: action
-            for action in actions
-            if action.get("action_id")
-        }
-
-        selected_actions = []
-        instructions = []
-
-        for selected in selected_json.get("selected_actions", []):
-            action_id = selected.get("action_id")
-
-            if action_id not in action_by_id:
-                continue
-
-            base_action = dict(action_by_id[action_id])
-            chosen_value = selected.get("chosen_value")
-
-            if chosen_value is None:
-                chosen_value = self._default_chosen_value(base_action.get("value_domain", {}))
-
-            generated_instruction = selected.get("generated_instruction") or self._generic_instruction(
-                base_action,
-                chosen_value,
-            )
-
-            base_action["chosen_value"] = chosen_value
-            base_action["justification"] = selected.get("justification", "")
-            base_action["generated_instruction"] = generated_instruction
-
-            selected_actions.append(base_action)
-            instructions.append(generated_instruction)
-
-        if not selected_actions:
-            raise ValueError("Optimizer did not select any valid action from action_space.")
-
-        return {
-            "selected_actions": selected_actions,
-            "instructions": instructions,
-        }
-
-    def _default_chosen_value(self, value_domain):                              # 新增：LLM 没填 chosen_value 时，从 action 的 value_domain 里取一个默认值
-        suggested_values = value_domain.get("suggested_values", [])
-
-        if suggested_values:
-            return suggested_values[len(suggested_values) // 2]
-
-        if value_domain.get("type") == "integer_range":
-            return value_domain.get("min")
-
-        return None
-
-    def _generic_instruction(self, action, chosen_value=None):                  # 新增：如果 LLM 没生成自然语言 instruction，就用 action 字段拼一个
-        action_id = action.get("action_id", "")
-        action_type = action.get("action_type", "")
-        target = action.get("target", "")
-        parameter = action.get("parameter", "")
-
-        if chosen_value is None:
-            return (
-                f"Apply action '{action_id}' of type '{action_type}' "
-                f"to target '{target}' for parameter '{parameter}'."
-            )
-
-        return (
-            f"Apply action '{action_id}' of type '{action_type}' "
-            f"to target '{target}' for parameter '{parameter}' "
-            f"with chosen_value={chosen_value}."
-        )
 
     def _extract_bottlenecks(self, model_code):
         output_bottleneck = run_python_code(model_code)
         all_output = output_bottleneck.splitlines()
-
         start_collecting = False
         filtered_output = []
 
         for line in all_output:
-            if start_collecting:
-                filtered_output.append(line)
+            stripped = line.strip()
 
-            if "=== Bottleneck Frequency over runs ===" in line:
+            if start_collecting:
+                if stripped.startswith("==="):
+                    break
+                if stripped:
+                    filtered_output.append(stripped)
+
+            if "=== Bottleneck Frequency over runs ===" in stripped:
                 start_collecting = True
                 continue
 
         return filtered_output
+
+    def _load_action_space(self, action_space):
+        if action_space is None:
+            return {}
+
+        if isinstance(action_space, (dict, list)):
+            return action_space
+
+        if isinstance(action_space, str):
+            try:
+                with open(action_space, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return {"raw_action_space": action_space}
+
+        return {"raw_action_space": str(action_space)}
+
+    def _normalize_output(self, suggestions):
+        """
+        Keep the optimizer close to Nils by returning natural-language instructions,
+        while also providing proposal_records for the current KG-grounded main.py.
+        """
+        if not isinstance(suggestions, dict):
+            return {
+                "instructions": [],
+                "proposal_records": [],
+            }
+
+        records = suggestions.get("proposal_records")
+        instructions = suggestions.get("instructions")
+
+        if records is None and "selected_actions" in suggestions:
+            records = []
+            for action in suggestions.get("selected_actions", []):
+                instruction = self._instruction_from_action(action)
+                records.append({
+                    "instruction": instruction,
+                    "action_id": action.get("action_id"),
+                    "action_type": action.get("action_type"),
+                    "target": action.get("target"),
+                    "parameter": action.get("parameter"),
+                    "executable_range": self._range_text(action),
+                    "rationale": "Selected from KG-derived action space.",
+                    "action": action,
+                })
+
+        if records is None:
+            records = []
+
+        if instructions is None:
+            instructions = []
+            for record in records:
+                instruction = record.get("instruction")
+                if instruction:
+                    instructions.append(instruction)
+
+        # Keep exactly up to 3 entries, preserving order.
+        records = records[:3]
+        instructions = instructions[:3]
+
+        # Ensure every record has an instruction field.
+        normalized_records = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            if not record.get("instruction"):
+                record["instruction"] = self._instruction_from_action(record)
+            normalized_records.append(record)
+
+        return {
+            "instructions": instructions,
+            "proposal_records": normalized_records,
+        }
+
+    def _instruction_from_action(self, action):
+        target = action.get("target", "the selected target")
+        action_type = action.get("action_type", "modify")
+        parameter = action.get("parameter", "the selected parameter")
+        range_text = self._range_text(action)
+
+        if action_type == "increase_transport_speed":
+            return f"Increase the transport speed of {target} within the allowed range ({range_text})."
+        if action_type == "increase_buffer_capacity":
+            return f"Increase the buffer capacity of {target} within the allowed range ({range_text})."
+        if action_type == "decrease_processing_time":
+            return f"Decrease the processing time of {target} within the allowed range ({range_text})."
+        if action_type == "increase_availability":
+            return f"Increase the availability of {target} within the allowed range ({range_text})."
+        if action_type == "decrease_down_time":
+            return f"Decrease the mean time to repair of {target} within the allowed range ({range_text})."
+        if action_type == "decrease_power_level":
+            return f"Decrease the power parameter {parameter} of {target} within the allowed range ({range_text})."
+
+        return f"Modify {parameter} of {target} according to action {action_type} within the allowed range ({range_text})."
+
+    def _range_text(self, action):
+        value_domain = action.get("value_domain", {})
+        if not isinstance(value_domain, dict):
+            return str(value_domain)
+
+        parts = []
+        if "direction" in value_domain:
+            parts.append(f"direction={value_domain['direction']}")
+        if "current_value" in value_domain:
+            parts.append(f"current={value_domain['current_value']}")
+        if "min" in value_domain:
+            parts.append(f"min={value_domain['min']}")
+        if "max" in value_domain:
+            parts.append(f"max={value_domain['max']}")
+        if "suggested_values" in value_domain:
+            parts.append(f"suggested_values={value_domain['suggested_values']}")
+
+        return ", ".join(parts) if parts else json.dumps(value_domain, ensure_ascii=False, default=str)

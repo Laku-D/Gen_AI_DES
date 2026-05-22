@@ -34,11 +34,13 @@ from kg.schema.scenario_ir import (
 
 
 KG = Namespace("http://example.org/kg#")
-SCN = Namespace("http://example.org/cfs#")
+DEFAULT_SCN = Namespace("http://example.org/scenario#")
 
 
 FACT_LINKS = {
     "EnergyParameterFact": KG.hasEnergyParameterFact,
+    "PowerParameterFact": KG.hasEnergyParameterFact,
+    "EventEnergyParameterFact": KG.hasEnergyParameterFact,
     "ProcessParameterFact": KG.hasProcessParameterFact,
     "ReliabilityParameterFact": KG.hasReliabilityParameterFact,
     "TransportParameterFact": KG.hasTransportParameterFact,
@@ -51,21 +53,25 @@ FACT_LINKS = {
 class RDFGraphBuilder:
     """Compile current ScenarioIR into production_system_ontology_v2 RDF."""
 
-    def __init__(self, output_path: Optional[str | Path] = None) -> None:
+    def __init__(
+        self,
+        output_path: Optional[str | Path] = None,
+        instance_namespace: Optional[str] = None,
+    ) -> None:
         self.project_root = Path(__file__).resolve().parents[2]
         self.output_path = (
             Path(output_path)
             if output_path
             else self.project_root / "kg" / "models" / "scenario_graph.ttl"
         )
+        self.instance_namespace = Namespace(instance_namespace or str(DEFAULT_SCN))
         self.graph = Graph()
         self._bind()
 
     def build_from_ir(self, ir: ScenarioIR) -> Graph:
         self.graph = Graph()                                      # 重建 RDF graph，避免复用旧 triples
         self._bind()                                              # 绑定 kg/scn namespace
-
-        self._simulation_control(ir)                              # 新增：写入 scenario 级仿真控制参数
+        self._prepare_indexes(ir)                                  # 仅建立查询索引；不做额外验证
 
         for x in ir.source_refs:
             self._source_ref(x)
@@ -96,37 +102,25 @@ class RDFGraphBuilder:
         self.graph.serialize(destination=str(target), format="turtle")
         return target
 
-    def _simulation_control(self, ir: ScenarioIR) -> None:
-        x = ir.simulation_control                         # 读取 ScenarioIR 中的 simulation_control
-        scenario = self._scenario(ir.scenario_id)          # 构造 scenario URI，例如 scn:Scenario_cfs_line
-        control = self._simulation_control_uri(ir.scenario_id)  # 构造 control URI，例如 scn:SimulationControl_cfs_line
+    def _prepare_indexes(self, ir: ScenarioIR) -> None:
+        """Build lightweight lookup indexes used only for derived stage-boundary triples.
 
-        self._type(scenario, KG.Scenario)                  # 声明 scenario 实体类型
-        self._type(control, KG.SimulationControl)           # 声明 simulation control 实体类型
-        self._add(scenario, KG.hasSimulationControl, control)  # scenario 连接到 simulation control
+        This method does not validate graph correctness. It only prepares
+        resource-to-node and topology maps so _process_stage() can emit
+        kg:hasStageInputNode / kg:hasStageOutputNode for special stages.
+        """
+        self._resource_to_node = {
+            resource.resource_id: resource.flow_node_id
+            for resource in ir.resources
+        }
+        self._incoming_by_node: dict[str, list[str]] = {}
+        self._outgoing_by_node: dict[str, list[str]] = {}
 
-        self._lit(                                         # 写入仿真总时长
-            control,
-            KG.simulationTimeS,
-            Decimal(str(x.simulation_time_s)),
-            XSD.decimal,
-        )
-        self._lit(                                         # 写入 warm-up 时长
-            control,
-            KG.warmUpTimeS,
-            Decimal(str(x.warm_up_time_s)),
-            XSD.decimal,
-        )
-        self._lit(                                         # 写入 replication 次数
-            control,
-            KG.replications,
-            int(x.replications),
-            XSD.integer,
-        )
-
-        source_sheet = x.attributes.get("source_sheet", "")  # 读取来源 sheet，例如 SimulationControl
-        if source_sheet:                                  # 如果 extractor 提供了来源信息
-            self._add(control, KG.hasSourceOfTruth, self._sot(source_sheet))  # 连接到对应 SourceOfTruth
+        for edge in ir.flow_edges:
+            if edge.relation != "feeds_into":
+                continue
+            self._outgoing_by_node.setdefault(edge.src_node_id, []).append(edge.dst_node_id)
+            self._incoming_by_node.setdefault(edge.dst_node_id, []).append(edge.src_node_id)
 
     def _source_ref(self, x: IRSourceRef) -> None:
         u = self._sot(x.source_id)
@@ -200,10 +194,49 @@ class RDFGraphBuilder:
             self._add(u, KG.hasStageMember, r)
             self._add(r, KG.participatesInStage, u)
 
+        self._stage_boundaries(x)                                  # 为 parallel/assembly/disassembly 写入显式 stage 输入输出边界
+
         if x.production_calendar_policy_id:
             self._add(u, KG.hasProductionCalendarPolicy, self._policy(x.production_calendar_policy_id))
         if x.defect_policy_id:
             self._add(u, KG.hasDefectPolicy, self._policy(x.defect_policy_id))
+
+    def _stage_boundaries(self, x: IRProcessStage) -> None:
+        """Emit explicit stage-boundary edges for special process structures.
+
+        The edges are semantic hints for Builder. They do not replace
+        kg:feedsInto / kg:fedBy topology edges and do not perform validation.
+        """
+        is_special_stage = (
+            x.stage_structure_type == "ParallelStage"
+            or x.stage_process_type in {"AssemblyProcess", "DisassemblyProcess"}
+        )
+        if not is_special_stage:
+            return
+
+        stage_uri = self._stage(x.stage_id)
+        member_node_ids = [
+            self._resource_to_node[rid]
+            for rid in x.member_resource_ids
+            if rid in self._resource_to_node
+        ]
+        member_node_set = set(member_node_ids)
+
+        input_node_ids: list[str] = []
+        output_node_ids: list[str] = []
+
+        for node_id in member_node_ids:
+            for upstream_id in self._incoming_by_node.get(node_id, []):
+                if upstream_id not in member_node_set and upstream_id not in input_node_ids:
+                    input_node_ids.append(upstream_id)
+            for downstream_id in self._outgoing_by_node.get(node_id, []):
+                if downstream_id not in member_node_set and downstream_id not in output_node_ids:
+                    output_node_ids.append(downstream_id)
+
+        for node_id in input_node_ids:
+            self._add(stage_uri, KG.hasStageInputNode, self._node(node_id))
+        for node_id in output_node_ids:
+            self._add(stage_uri, KG.hasStageOutputNode, self._node(node_id))
 
     def _energy_model(self, owner: URIRef, x: IREnergyModel) -> None:
         u = self._model(x.model_id)
@@ -283,7 +316,6 @@ class RDFGraphBuilder:
         self._add(d, KG.updatesFulfillmentState, self._state(x.fulfillment_state_id))
         self._lit(p, KG.demandFrequency, x.frequency)
         self._lit(p, KG.demandIntervalS, Decimal(str(x.demand_interval_s)), XSD.decimal)
-        self._lit(p, KG.demandFrequency, x.frequency)
 
         for vid in x.applies_to_product_variant_ids:
             self._add(p, KG.appliesToProductVariant, self._variant(vid))
@@ -346,6 +378,7 @@ class RDFGraphBuilder:
 
         self._type(u, KG.ParameterFact)
         self._type(u, KG[x.parameter_fact_class])
+        self._specialized_parameter_fact_type(u, x)                 # 根据属性类型补充更细的 ParameterFact 实体类型
         self._add(u, KG.hasParameterType, KG[x.parameter_type])
 
         self._add(owner, KG.hasParameterFact, u)
@@ -374,45 +407,60 @@ class RDFGraphBuilder:
                 )
             self._add(u, KG.forDemandProductVariant, self._variant(x.product_variant_id))
 
-    def _scenario(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Scenario_{x}")]            # scenario URI
+    def _specialized_parameter_fact_type(self, fact_uri: URIRef, x: IRParameterFact) -> None:
+        """Add subclass typing for energy parameter facts without changing ownership links.
 
-    def _simulation_control_uri(self, x: str) -> URIRef:
-        return SCN[self._safe(f"SimulationControl_{x}")]   # simulation control URI
+        WorkingPower / WaitingPower are represented as PowerParameterFact.
+        TransitionEnergyPerEvent is represented as EventEnergyParameterFact.
+        This is a construction step only; it does not validate input.
+        """
+        if x.parameter_fact_class == "PowerParameterFact":
+            self._type(fact_uri, KG.EnergyParameterFact)
+            return
+        if x.parameter_fact_class == "EventEnergyParameterFact":
+            self._type(fact_uri, KG.EnergyParameterFact)
+            return
+        if x.parameter_fact_class != "EnergyParameterFact":
+            return
+
+        if x.parameter_type in {"WorkingPower", "WaitingPower"}:
+            self._type(fact_uri, KG.PowerParameterFact)
+        elif x.parameter_type == "TransitionEnergyPerEvent":
+            self._type(fact_uri, KG.EventEnergyParameterFact)
 
     def _node(self, x: str) -> URIRef:
-        return SCN[self._safe(x)]
+        return self.instance_namespace[self._safe(x)]
 
     def _resource_uri(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Resource_{x}")]
+        return self.instance_namespace[self._safe(f"Resource_{x}")]
 
     def _stage(self, x: str) -> URIRef:
-        return SCN[self._safe(x)]
+        return self.instance_namespace[self._safe(x)]
 
     def _model(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Model_{x}")]
+        return self.instance_namespace[self._safe(f"Model_{x}")]
 
     def _policy(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Policy_{x}")]
+        return self.instance_namespace[self._safe(f"Policy_{x}")]
 
     def _fact_uri(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Fact_{x}")]
+        return self.instance_namespace[self._safe(f"Fact_{x}")]
 
     def _variant(self, x: str) -> URIRef:
-        return SCN[self._safe(f"Variant_{x}")]
+        return self.instance_namespace[self._safe(f"Variant_{x}")]
 
     def _state(self, x: str) -> URIRef:
-        return SCN[self._safe(f"State_{x}")]
+        return self.instance_namespace[self._safe(f"State_{x}")]
 
     def _sot(self, x: str) -> URIRef:
-        return SCN[self._safe(f"SOT_{x}")]
+        return self.instance_namespace[self._safe(f"SOT_{x}")]
 
     def _entry(self, policy_id: str, i: int) -> URIRef:
-        return SCN[self._safe(f"ScheduleEntry_{policy_id}_{i}")]
+        return self.instance_namespace[self._safe(f"ScheduleEntry_{policy_id}_{i}")]
 
     def _bind(self) -> None:
         self.graph.bind("kg", KG)
-        self.graph.bind("scn", SCN)
+        self.graph.bind("scn", self.instance_namespace)
 
     def _type(self, s: URIRef, cls: URIRef) -> None:
         self._add(s, RDF.type, cls)

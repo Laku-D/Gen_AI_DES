@@ -18,14 +18,14 @@
     "defect_info_path": ".\\data\\cfs_inputs\\cfs_defect_info.txt",
     "cpd_info_path": ".\\data\\cfs_inputs\\cfs_cpd_info.txt"
   },
+  "simulation_control": {
+    "simulation_time_s": 1814400,
+    "warm_up_time_s": 86400,
+    "replications": 1
+  },
   "kg": {
     "enabled": true,
-    "builder_grounding_enabled": true,
     "ontology_path": ".\\kg\\ontology\\production_system_ontology.ttl",
     "rules_path": ".\\kg\\rules\\cfs_action_rules_simple.json"
-  },
-  "artifacts": {
-    "default_run_dir": ".\\runs\\cfs_line_simple"
-  },
-  "builder_notes": []
+  }
 }

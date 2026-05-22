@@ -1,5 +1,5 @@
 import os
-from pathlib import Path                                                       # 新增：用于创建 run-local 输出目录和 KG artifact 路径
+from pathlib import Path                                                       
 
 from matplotlib import pyplot as plt
 from openai import OpenAI
@@ -10,15 +10,14 @@ from agents.adapter import Modeladaptor
 from agents.evaluator import Evaluater
 from agents.cpdagent import CPD
 
-from kg.scenario_loader import ScenarioLoader                                  # 新增：从 config/scenarios 读取 scenario 配置
-from kg.builders.rdf_graph_builder import RDFGraphBuilder                       # 新增：把 ScenarioIR 编译成 run-local RDF graph
-from kg.builder_grounding_summary import compile_builder_inputs_from_graph      # 新增：从 RDF graph 生成 builder 所需 stations_md / sequence_text
-from kg.builder_input_loader import load_builder_text_inputs                    # 新增：读取 CPD 等辅助文本输入
-from kg.action_space import ActionSpaceCompiler                                 # 新增：由 RDF graph + action_rules 编译 KG-derived action space
+from kg.scenario_loader import ScenarioLoader                                  
+from kg.builders.rdf_graph_builder import RDFGraphBuilder                       
+from kg.builder_input_loader import load_builder_text_inputs                    
+from kg.action_space import ActionSpaceCompiler                                 
 
-from runtime.logging import setup_logging                                       # 新增：runtime 日志初始化，已从 main 抽出
-from runtime.plotting import patch_matplotlib_show_for_autosave                 # 新增：图像自动保存 patch，已从 main 抽出
-from runtime.json_io import pretty_json                                         # 新增：JSON 格式化输出工具，已从 main 抽出
+from runtime.logging import setup_logging                                      
+from runtime.plotting import patch_matplotlib_show_for_autosave                
+from runtime.json_io import pretty_json                                         
 
 from helpers.other_helpers import (
     save_model,
@@ -28,12 +27,11 @@ from helpers.other_helpers import (
 )
 
 
-client = OpenAI()                                                              # 修改：使用环境变量中的 OpenAI API 配置，不再硬编码 api_key
+client = OpenAI()                                                            
 
 
 # ------------------------------------------------------------------
-# 新增：构建本轮实验的 run-local RDF graph
-# 作用：替代原版中的 eventlog -> metrics 输入准备方式
+# 构建本轮实验的 run-local RDF graph
 # ------------------------------------------------------------------
 def build_run_graph(scenario_loader: ScenarioLoader, scenario: dict, final_path: str | Path) -> dict:
     kg_cfg = scenario.get("kg", {})
@@ -60,15 +58,13 @@ def build_run_graph(scenario_loader: ScenarioLoader, scenario: dict, final_path:
 
 
 # ------------------------------------------------------------------
-# 新增：编译 KG-derived action space
-# 作用：在原版 optimizer 之前加入 KG 约束与候选动作空间
+# 编译 KG-derived action space
 # ------------------------------------------------------------------
-def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
+def compile_action_space(scenario: dict, final_path: str | Path) -> dict:
     kg_cfg = scenario.get("kg", {})
 
     if not kg_cfg.get("enabled", False):
-        print("KG action space is disabled for this scenario.")
-        return None
+        raise ValueError("kg.enabled must be true because optimizer proposals are constrained by the KG-derived action space.")
 
     data_graph_path = kg_cfg.get("data_graph_path")
 
@@ -93,7 +89,7 @@ def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
         "actions": compiler.compile_as_dicts(),
     }
 
-    if not payload["actions"]:                                                 # 新增：如果 action space 为空，提前报错，避免浪费后续 API 调用
+    if not payload["actions"]:                                                 # 如果 action space 为空，提前报错，避免浪费后续 API 调用
         raise ValueError(
             "KG-derived action space is empty. Check RDF kg:isLocked values, "
             "action_rules parameter mappings, and target capability facts."
@@ -107,8 +103,7 @@ def compile_action_space(scenario: dict, final_path: str | Path) -> dict | None:
 
 
 # ------------------------------------------------------------------
-# 新增：标准化 optimizer 输出
-# 作用：兼容原版的简单 step_list，也兼容当前 KG action-space 的结构化 proposal
+# 标准化 optimizer 输出，兼容简单 step_list，也兼容当前 KG action-space 的结构化 proposal
 # ------------------------------------------------------------------
 def normalize_optimizer_output(suggestions):
     proposal_records = []
@@ -199,7 +194,7 @@ def normalize_optimizer_output(suggestions):
 
 
 # ------------------------------------------------------------------
-# 修改：保留原版的 blueprint 选择逻辑，但路径从 scenario 配置读取
+# 人工进行 blueprint 选择，路径从 scenario 配置读取
 # ------------------------------------------------------------------
 def choose_blueprint(scenario: dict) -> str:
     manual_bottleneck = input(
@@ -220,100 +215,49 @@ def choose_blueprint(scenario: dict) -> str:
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
 
-# ------------------------------------------------------------------
-# 新增：从 scenario 配置生成 builder manual_note
-# 作用：保留原版 manual_note 机制，但不再把说明硬编码在 main.py 里
-# ------------------------------------------------------------------
-def make_manual_note(scenario: dict) -> str:
-    notes = scenario.get("builder_notes", [])
-
-    if isinstance(notes, str):
-        notes = [notes]
-
-    if not notes:
-        return ""
-
-    return "Scenario-specific builder notes:\n- " + "\n- ".join(notes)
-
-
-# ------------------------------------------------------------------
-# 新增：打印 RDF-derived 输入摘要
-# 作用：对应原版中的 print(stations_md) 和 print(sequence_text)
-# ------------------------------------------------------------------
-def print_source_inputs(scenario_id: str, source_summary: dict, stations_md: str, sequence_text: str) -> None:
-    print(f"Using scenario: {scenario_id}")
-    print(f"Input mode: {source_summary.get('mode_name', source_summary.get('input_mode', 'rdf_graph'))}")
-
-    for key, value in source_summary.items():
-        if key not in {"input_mode", "mode_name"}:
-            print(f"{key}: {value}")
-
-    print(stations_md)
-    print("")
-    print(sequence_text)
-
-
 def main():
     # ------------------------------------------------------------------
     # 1. Runtime setup
-    # 对应原版 main 开始前的环境准备；这里只是把日志和图像保存工具模块化
     # ------------------------------------------------------------------
-    setup_logging()                                                            # 新增：根据 GENAI_DES_LOG_FILE 写日志
-    patch_matplotlib_show_for_autosave()                                        # 新增：根据 GENAI_DES_FIG_DIR 自动保存 matplotlib 图
+    setup_logging()
+    patch_matplotlib_show_for_autosave()
 
     # ------------------------------------------------------------------
     # 2. Input preparation
-    # 原版：
-    #   eventlog.load -> preprocess -> metrics.compute -> to_sequence_text
-    # 当前项目：
-    #   scenario -> ScenarioIR -> RDF graph -> stations_md / sequence_text
+    #scenario -> input-mode-specific IR extractor -> ScenarioIR -> RDF graph
     # ------------------------------------------------------------------
-    scenario_id = os.getenv("GENAI_DES_SCENARIO", "cfs_line")                   # 修改：默认 scenario 改为 cfs_line
-    scenario_loader = ScenarioLoader(r".\config\scenarios")                    # 新增：读取 scenario 配置目录
-    scenario = scenario_loader.load(scenario_id)                                # 新增：加载当前 scenario
-    scenario_id = scenario["scenario_id"]                                       # 新增：使用 scenario 配置中的规范化 id
+    scenario_id = os.environ["GENAI_DES_SCENARIO"]
+    scenario_loader = ScenarioLoader(r".\config\scenarios")                    # 读取 scenario 配置目录
+    scenario = scenario_loader.load(scenario_id)                                # 加载当前 scenario
+    scenario_id = scenario["scenario_id"]                                       # 使用 scenario 配置中的规范化 id
 
-    final_path = os.getenv(                                                     # 修改：输出目录来自环境变量或 scenario 默认配置
-        "GENAI_DES_RUN_DIR",
-        scenario.get("artifacts", {}).get("default_run_dir", r".\runs\baseline"),
-    )
-    Path(final_path).mkdir(parents=True, exist_ok=True)                         # 新增：确保本轮 run 目录存在
+    final_path = os.environ["GENAI_DES_RUN_DIR"]                               # 输出目录来自环境变量
+    Path(final_path).mkdir(parents=True, exist_ok=True)
 
-    graph_info = build_run_graph(scenario_loader, scenario, final_path)         # 新增：构建 run-local RDF graph
+    graph_info = build_run_graph(scenario_loader, scenario, final_path)
 
-    print("Scenario graph built from ScenarioIR.")                              # 新增：打印 graph 构建状态
-    print(f"Scenario graph triples: {graph_info['triple_count']}")              # 新增：打印 triple 数量
-    print(f"Scenario graph path: {graph_info['path']}")                         # 新增：打印 graph 保存路径
+    print("Scenario graph built from ScenarioIR.") 
+    print(f"Scenario graph triples: {graph_info['triple_count']}")
+    print(f"Scenario graph path: {graph_info['path']}")
 
-    action_space_payload = compile_action_space(scenario, final_path)           # 新增：编译 KG-derived action space
+    action_space_payload = compile_action_space(scenario, final_path)           # 编译 KG-derived action space
 
-    run_data_graph_path = scenario["kg"]["data_graph_path"]                     # 新增：本轮 run-local RDF graph 路径，供 RDF-only Builder 使用
+    run_data_graph_path = scenario["kg"]["data_graph_path"]                     # 本轮 run-local RDF graph 路径，供 Builder 使用
 
-    builder_inputs = compile_builder_inputs_from_graph(                         # 新增：从 RDF graph 生成日志/调试用输入摘要
-        run_data_graph_path
-    )
-    aux_inputs = load_builder_text_inputs(scenario)                             # 新增：读取 CPD 等辅助输入
-
-    stations_md = builder_inputs["stations_md"]                                 # 修改：与 Nils 原版 stations_md 同角色，但来源为 RDF
-    sequence_text = builder_inputs["sequence_text"]                             # 修改：与 Nils 原版 sequence_text 同角色，但来源为 RDF
-    source_summary = builder_inputs["source_summary"]                           # 新增：输入来源摘要，用于调试
-    builder_grounding_summary = builder_inputs["builder_grounding_summary"]     # 新增：传给 Builder 的 KG grounding 信息
-    cpd_info = aux_inputs["cpd_info"]                                           # 修改：CPD 信息从 scenario 辅助输入读取
-
-    print_source_inputs(scenario_id, source_summary, stations_md, sequence_text) # 修改：等价于 Nils 原版打印 stations_md 和 sequence_text
+    aux_inputs = load_builder_text_inputs(scenario)
+    cpd_info = aux_inputs["cpd_info"]                                           # CPD 信息从 scenario 辅助输入读取
 
     # ------------------------------------------------------------------
     # 3. Blueprint selection and initial model generation
-    # 对应原版：选择 blueprint，然后调用 ModelBuilder.build()
     # ------------------------------------------------------------------
-    blueprint_code = choose_blueprint(scenario)                                 # 修改：保留人工选择，但 blueprint 路径来自 scenario
-    manual_note = make_manual_note(scenario)                                    # 新增：从 scenario 配置生成 Builder manual note
+    blueprint_code = choose_blueprint(scenario)                                 # 人工选择， blueprint 路径来自 scenario
+    runtime_config = scenario["simulation_control"]                             # 仿真运行参数来自 scenario JSON
 
     builder = ModelBuilder(client)
-    model_code = builder.build(                                                 # 修改：RDF-only Builder 只接收 blueprint + RDF graph
+    model_code = builder.build(
         blueprint_code=blueprint_code,
         data_graph_path=run_data_graph_path,
-        manual_note=manual_note,
+        runtime_config=runtime_config,
     )
 
     clean_initial_model = remove_code_wrappers(model_code)
@@ -321,8 +265,7 @@ def main():
     init_model_path = os.path.join(final_path, "initial_model.py")
 
     # ------------------------------------------------------------------
-    # 4. Manual adaptation
-    # 对应原版：允许人工手动修正 initial_model.py
+    # 4. Manual adaptation-允许人工手动修正 initial_model.py
     # ------------------------------------------------------------------
     manual = input("Do you want to manually edit the initial model before proceeding? (y/n): ").strip().lower()
 
@@ -336,8 +279,7 @@ def main():
         print("Loaded your manually adapted model.")
 
     # ------------------------------------------------------------------
-    # 5. Baseline KPI retrieval
-    # 对应原版：运行 initial model 并获取 baseline KPI
+    # 5. Baseline KPI retrieval-运行 initial model 并获取 baseline KPI
     # ------------------------------------------------------------------
     kpis_original = retrieve_KPIs(clean_initial_model, "Original model")
 
@@ -347,28 +289,27 @@ def main():
 
     # ------------------------------------------------------------------
     # 6. Optimizer proposal generation
-    # 原版：optimizer.optimize(model_code=clean_initial_model)
-    # 当前项目：额外传入 KG-derived action_space，约束和 grounding 优化建议
+    # optimizer.optimize(model_code=clean_initial_model, action_space=action_space_payload)
     # ------------------------------------------------------------------
     optimizer = Modeloptimizer(client)
     suggestions = optimizer.optimize(
         model_code=clean_initial_model,
-        action_space=action_space_payload,                                      # 新增：把 KG action-space 传给 optimizer
+        action_space=action_space_payload,                                      # 把 KG action-space 传给 optimizer
     )
 
-    print("Optimizer selected proposals:")                                      # 修改：更明确地打印 optimizer 输出
-    print(pretty_json(suggestions))                                             # 修改：用统一 JSON formatter 输出
+    print("Optimizer selected proposals:")
+    print(pretty_json(suggestions))
 
-    proposal_records = normalize_optimizer_output(suggestions)                  # 新增：将 optimizer 输出转为统一 proposal record
+    proposal_records = normalize_optimizer_output(suggestions)                  # 将 optimizer 输出转为统一 proposal record
 
     human_input = input(
         "Do you want to manually add one change to the model? "
         "If yes please answer with the change (leave blank to skip): "
-    ).strip()                                                                   # 修改：不再 lower，避免破坏人工输入中的对象名大小写
+    ).strip()
 
     if human_input:
         print("Added human input.")
-        proposal_records.append(                                                # 修改：人工输入也转成 proposal record，而不是直接 append 字符串
+        proposal_records.append(                                                # 人工输入也转成 proposal record，而不是直接 append 字符串
             {
                 "source": "human_manual_input",
                 "action_id": None,
@@ -385,10 +326,10 @@ def main():
             }
         )
 
-    if not proposal_records:                                                    # 新增：如果没有任何 proposal，明确失败
+    if not proposal_records:                                                    # 如果没有任何 proposal，明确失败
         raise ValueError("No proposal records available after optimizer selection.")
 
-    step_list = [                                                               # 修改：CPD 仍然接收 Nils-style instruction list
+    step_list = [                                                               # CPD 仍然接收 Nils-style instruction list
         record["instruction"]
         for record in proposal_records
         if record.get("instruction")
@@ -396,14 +337,12 @@ def main():
 
     # ------------------------------------------------------------------
     # 7. CPD safety check
-    # 对应原版：检查建议是否触碰 critical process definitions
     # ------------------------------------------------------------------
     cpdexpert = CPD(client)
     print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
     # ------------------------------------------------------------------
     # 8. Model adaptation loop
-    # 对应原版：每条建议生成一个 adapted model
     # ------------------------------------------------------------------
     for idx, record in enumerate(proposal_records, start=1):
         adaptor = Modeladaptor(client)
@@ -411,9 +350,9 @@ def main():
         adapted_model = adaptor.adapter(
             original_code=clean_initial_model,
             instruction=record["instruction"],
-            proposal_record=record,                                             # 新增：把 KG action metadata 传给当前项目的 adapter
+            proposal_record=record,                                             # 把 KG action metadata 传给当前项目的 adapter
             final_path=final_path,
-            multi_agent_setting=True,                                           # 修改：当前项目默认使用 multi-agent adaptation
+            multi_agent_setting=True,                                           # 当前项目默认使用 multi-agent adaptation
             index_model=idx,
         )
 
@@ -423,7 +362,6 @@ def main():
 
     # ------------------------------------------------------------------
     # 9. Evaluation and visualization
-    # 对应原版：Evaluator 总结结果，然后 visualize_results，最后 plt.show()
     # ------------------------------------------------------------------
     evaluator = Evaluater(client)
     print(evaluator.evaluate(results))

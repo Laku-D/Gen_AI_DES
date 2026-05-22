@@ -68,8 +68,14 @@ kg:ParameterFact
 kg:Parameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ProductionSystemEntity ;
-    rdfs:label "Parameter Type" ;
-    rdfs:comment "Controlled vocabulary class for parameter types. Concrete parameter types such as WorkingPower and StorageCapacity are represented as individuals of Parameter subclasses." .
+    rdfs:label "Entity Attribute Type" ;
+    rdfs:comment "Controlled vocabulary class for domain-level entity attribute types represented through ParameterFact. Concrete attribute types such as WorkingPower, ProcessingTime, TransportSpeed, and DefectRate are individuals of Parameter subclasses." .
+
+kg:EntityAttributeType
+    rdf:type owl:Class ;
+    owl:equivalentClass kg:Parameter ;
+    rdfs:label "Entity Attribute Type" ;
+    rdfs:comment "Alias class for kg:Parameter, used to make clear that these controlled values represent domain-level entity attribute types rather than ParameterFact value fields." .
 
 kg:Observable
     rdf:type owl:Class ;
@@ -188,7 +194,8 @@ kg:ProcessStage
 kg:StageStructureType
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ProductionSystemEntity ;
-    rdfs:label "Stage Structure Type" .
+    rdfs:label "Stage Structure Type" ;
+    rdfs:comment "Controlled vocabulary class for ProcessStage structural forms. AtomicStage and ParallelStage are controlled values, not subclasses of ProcessStage." .
 
 kg:AtomicStage
     rdf:type owl:NamedIndividual , kg:StageStructureType ;
@@ -203,7 +210,8 @@ kg:ParallelStage
 kg:StageProcessType
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ProductionSystemEntity ;
-    rdfs:label "Stage Process Type" .
+    rdfs:label "Stage Process Type" ;
+    rdfs:comment "Controlled vocabulary class for ProcessStage process semantics. OperationProcess, AssemblyProcess, DisassemblyProcess, and TransportProcess are controlled values." .
 
 kg:OperationProcess
     rdf:type owl:NamedIndividual , kg:StageProcessType ;
@@ -211,15 +219,18 @@ kg:OperationProcess
 
 kg:AssemblyProcess
     rdf:type owl:NamedIndividual , kg:StageProcessType ;
-    rdfs:label "Assembly Process" .
+    rdfs:label "Assembly Process" ;
+    rdfs:comment "Controlled value indicating synchronized consumption of multiple stage input nodes to produce an assembled output." .
 
 kg:DisassemblyProcess
     rdf:type owl:NamedIndividual , kg:StageProcessType ;
-    rdfs:label "Disassembly Process" .
+    rdfs:label "Disassembly Process" ;
+    rdfs:comment "Controlled value indicating one stage input being split or routed into multiple stage output nodes." .
 
 kg:TransportProcess
     rdf:type owl:NamedIndividual , kg:StageProcessType ;
-    rdfs:label "Transport Process" .
+    rdfs:label "Transport Process" ;
+    rdfs:comment "Controlled value indicating transport behavior governed by transport parameters such as speed and length." .
 
 #################################################################
 # Models
@@ -310,8 +321,9 @@ kg:ProcessBehaviorModel
 
 kg:ProcessingTimeModel
     rdf:type owl:Class ;
-    rdfs:subClassOf kg:Model ;
-    rdfs:label "Processing Time Model" .
+    rdfs:subClassOf kg:ProcessBehaviorModel ;
+    rdfs:label "Processing Time Model" ;
+    rdfs:comment "A submodel of ProcessBehaviorModel that owns ProcessingTime-related ProcessParameterFact instances." .
 
 kg:ConstantProcessingTimeModel
     rdf:type owl:Class ;
@@ -325,9 +337,9 @@ kg:DistributionProcessingTimeModel
 
 kg:SetupTimeModel
     rdf:type owl:Class ;
-    rdfs:subClassOf kg:Model ;
+    rdfs:subClassOf kg:ProcessBehaviorModel ;
     rdfs:label "Setup Time Model" ;
-    rdfs:comment "Optional. If no setup-time data exists, no SetupTimeModel is generated." .
+    rdfs:comment "A submodel of ProcessBehaviorModel that owns SetupTime-related ProcessParameterFact instances. If no setup-time data exists, no SetupTimeModel is generated." .
 
 kg:ConstantSetupTimeModel
     rdf:type owl:Class ;
@@ -427,46 +439,66 @@ kg:ProductVariant
 kg:EnergyParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Energy Parameter Fact" .
+    rdfs:label "Energy Parameter Fact" ;
+    rdfs:comment "ParameterFact for energy-related entity attribute types." .
+
+kg:PowerParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyParameterFact ;
+    rdfs:label "Power Parameter Fact" ;
+    rdfs:comment "EnergyParameterFact for power-related entity attribute types such as WorkingPower and WaitingPower." .
+
+kg:EventEnergyParameterFact
+    rdf:type owl:Class ;
+    rdfs:subClassOf kg:EnergyParameterFact ;
+    rdfs:label "Event Energy Parameter Fact" ;
+    rdfs:comment "EnergyParameterFact for event-energy entity attribute types such as TransitionEnergyPerEvent." .
 
 kg:ProcessParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Process Parameter Fact" .
+    rdfs:label "Process Parameter Fact" ;
+    rdfs:comment "ParameterFact for process-related entity attribute types such as ProcessingTime and SetupTime." .
 
 kg:ReliabilityParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Reliability Parameter Fact" .
+    rdfs:label "Reliability Parameter Fact" ;
+    rdfs:comment "ParameterFact for reliability-related entity attribute types such as Availability and MeanTimeToRepair." .
 
 kg:TransportParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Transport Parameter Fact" .
+    rdfs:label "Transport Parameter Fact" ;
+    rdfs:comment "ParameterFact for transport-related entity attribute types such as TransportSpeed and TransportLength." .
 
 kg:StorageParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Storage Parameter Fact" .
+    rdfs:label "Storage Parameter Fact" ;
+    rdfs:comment "ParameterFact for storage-related entity attribute types such as StorageCapacity." .
 
 kg:DemandParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Demand Parameter Fact" .
+    rdfs:label "Demand Parameter Fact" ;
+    rdfs:comment "ParameterFact for demand-related entity attribute types such as AverageDemandQuantity, BacklogAllowed, and MustEventuallyFulfill." .
 
 kg:QualityParameterFact
     rdf:type owl:Class ;
     rdfs:subClassOf kg:ParameterFact ;
-    rdfs:label "Quality Parameter Fact" .
+    rdfs:label "Quality Parameter Fact" ;
+    rdfs:comment "ParameterFact for quality-related entity attribute types such as DefectRate." .
 
 #################################################################
-# Parameter type hierarchy
+# Entity attribute type hierarchy represented through ParameterFact
 #################################################################
 
 kg:EnergyParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Energy Parameter" .
+    rdfs:label "Energy Attribute Type" ;
+    rdfs:comment "Category of energy-related entity attribute types." .
 
 kg:PowerParameter
     rdf:type owl:Class ;
@@ -493,7 +525,8 @@ kg:TransitionEnergyPerEvent
 kg:ProcessParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Process Parameter" .
+    rdfs:label "Process Attribute Type" ;
+    rdfs:comment "Category of process-related entity attribute types." .
 
 kg:ProcessingTime
     rdf:type owl:NamedIndividual , kg:ProcessParameter ;
@@ -506,7 +539,8 @@ kg:SetupTime
 kg:ReliabilityParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Reliability Parameter" .
+    rdfs:label "Reliability Attribute Type" ;
+    rdfs:comment "Category of reliability-related entity attribute types." .
 
 kg:Availability
     rdf:type owl:NamedIndividual , kg:ReliabilityParameter ;
@@ -519,7 +553,8 @@ kg:MeanTimeToRepair
 kg:TransportParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Transport Parameter" .
+    rdfs:label "Transport Attribute Type" ;
+    rdfs:comment "Category of transport-related entity attribute types." .
 
 kg:TransportSpeed
     rdf:type owl:NamedIndividual , kg:TransportParameter ;
@@ -532,7 +567,8 @@ kg:TransportLength
 kg:StorageParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Storage Parameter" .
+    rdfs:label "Storage Attribute Type" ;
+    rdfs:comment "Category of storage-related entity attribute types." .
 
 kg:StorageCapacity
     rdf:type owl:NamedIndividual , kg:StorageParameter ;
@@ -541,7 +577,8 @@ kg:StorageCapacity
 kg:DemandParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Demand Parameter" .
+    rdfs:label "Demand Attribute Type" ;
+    rdfs:comment "Category of demand-related entity attribute types." .
 
 kg:AverageDemandQuantity
     rdf:type owl:NamedIndividual , kg:DemandParameter ;
@@ -566,7 +603,8 @@ kg:MustEventuallyFulfill
 kg:QualityParameter
     rdf:type owl:Class ;
     rdfs:subClassOf kg:Parameter ;
-    rdfs:label "Quality Parameter" .
+    rdfs:label "Quality Attribute Type" ;
+    rdfs:comment "Category of quality-related entity attribute types." .
 
 kg:DefectRate
     rdf:type owl:NamedIndividual , kg:QualityParameter ;
@@ -736,6 +774,20 @@ kg:participatesInStage
     owl:inverseOf kg:hasStageMember ;
     rdfs:label "participates in stage" .
 
+kg:hasStageInputNode
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessStage ;
+    rdfs:range kg:FlowNode ;
+    rdfs:label "has stage input node" ;
+    rdfs:comment "Links a ProcessStage to its material input boundary FlowNode or FlowNodes. This edge makes assembly, disassembly, and parallel-stage boundaries explicit for Builder model generation." .
+
+kg:hasStageOutputNode
+    rdf:type owl:ObjectProperty ;
+    rdfs:domain kg:ProcessStage ;
+    rdfs:range kg:FlowNode ;
+    rdfs:label "has stage output node" ;
+    rdfs:comment "Links a ProcessStage to its material output boundary FlowNode or FlowNodes. This edge makes assembly, disassembly, and parallel-stage boundaries explicit for Builder model generation." .
+
 #################################################################
 # Object properties: ProcessBehaviorModel
 #################################################################
@@ -772,9 +824,13 @@ kg:hasEnergyParameterFact
 kg:hasProcessParameterFact
     rdf:type owl:ObjectProperty ;
     rdfs:subPropertyOf kg:hasParameterFact ;
+    rdfs:domain [
+        rdf:type owl:Class ;
+        owl:unionOf ( kg:ProcessingTimeModel kg:SetupTimeModel )
+    ] ;
     rdfs:range kg:ProcessParameterFact ;
     rdfs:label "has process parameter fact" ;
-    rdfs:comment "Used by ProcessingTimeModel and SetupTimeModel." .
+    rdfs:comment "Links a ProcessingTimeModel or SetupTimeModel to a ProcessParameterFact." .
 
 kg:hasReliabilityParameterFact
     rdf:type owl:ObjectProperty ;
@@ -815,7 +871,8 @@ kg:hasParameterType
     rdf:type owl:ObjectProperty ;
     rdfs:domain kg:ParameterFact ;
     rdfs:range kg:Parameter ;
-    rdfs:label "has parameter type" .
+    rdfs:label "has parameter type" ;
+    rdfs:comment "Links a ParameterFact to the domain-level entity attribute type it represents." .
 
 kg:hasSourceOfTruth
     rdf:type owl:ObjectProperty ;
@@ -927,9 +984,13 @@ kg:appliesToProductVariant
 
 kg:hasDefectPolicy
     rdf:type owl:ObjectProperty ;
+    rdfs:domain [
+        rdf:type owl:Class ;
+        owl:unionOf ( kg:ProcessStage kg:Resource )
+    ] ;
     rdfs:range kg:DefectPolicy ;
     rdfs:label "has defect policy" ;
-    rdfs:comment "Normally attached to ProcessStage. May be attached to Resource as an override." .
+    rdfs:comment "Links a ProcessStage or Resource to an explicit DefectPolicy when defect rules exist in the input data." .
 
 kg:routesDefectiveOutputTo
     rdf:type owl:ObjectProperty ;
@@ -943,9 +1004,13 @@ kg:routesDefectiveOutputTo
 
 kg:hasProductionCalendarPolicy
     rdf:type owl:ObjectProperty ;
+    rdfs:domain [
+        rdf:type owl:Class ;
+        owl:unionOf ( kg:ProcessStage kg:Resource )
+    ] ;
     rdfs:range kg:ProductionCalendarPolicy ;
     rdfs:label "has production calendar policy" ;
-    rdfs:comment "Normally attached to ProcessStage. May be attached to Resource as an override." .
+    rdfs:comment "Links a ProcessStage or Resource to a ProductionCalendarPolicy. It is not intended to be attached to every FlowNode by default." .
 
 kg:hasScheduleEntry
     rdf:type owl:ObjectProperty ;
@@ -1040,3 +1105,21 @@ kg:isOpenWindow
     rdfs:domain kg:ScheduleEntry ;
     rdfs:range xsd:boolean ;
     rdfs:label "is open window" .
+
+#################################################################
+# Datatype properties: DemandPolicy
+#################################################################
+
+kg:demandFrequency
+    rdf:type owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:string ;
+    rdfs:label "demand frequency" ;
+    rdfs:comment "Demand-arrival frequency mode or label used by a DemandPolicy." .
+
+kg:demandIntervalS
+    rdf:type owl:DatatypeProperty ;
+    rdfs:domain kg:DemandPolicy ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "demand interval in seconds" ;
+    rdfs:comment "Demand-arrival interval in seconds." .

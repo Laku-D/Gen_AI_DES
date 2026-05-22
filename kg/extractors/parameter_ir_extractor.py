@@ -23,7 +23,7 @@ from kg.schema.scenario_ir import (
     IRResource,
     IRScheduleEntry,
     IRSetupTimeModel,
-    IRSimulationControl,                         # 新增：承载仿真时间、warm-up、replication
+    IRSimulationControl,
     IRSourceRef,
     IRTransportBehaviorModel,
     IRVariantFulfillmentState,
@@ -40,7 +40,6 @@ REQUIRED_SHEETS = {
     "production_calendar",
     "defect_rules",
     "parameter_locks",
-    "SimulationControl",                         # 新增：仿真控制参数必须来自 Excel
 }
 
 SOURCE_SHEETS = REQUIRED_SHEETS | {"setup_times_long", "source_traceability", "schema_values"}
@@ -142,7 +141,6 @@ class ParameterIRExtractor:
         self.defect_rules = _read(self.path, "defect_rules")
         self.parameter_locks = _read(self.path, "parameter_locks")
         self.setup_times = _read(self.path, "setup_times_long")
-        self.simulation_control = _read(self.path, "SimulationControl")                # 新增：读取仿真控制 sheet
 
         self.locks = {
             (_text(r.get("owner_id")), _text(r.get("parameter_name"))): _bool(r.get("is_locked"), True)
@@ -153,13 +151,14 @@ class ParameterIRExtractor:
     def extract(self) -> ScenarioIR:
         ir = ScenarioIR(
             scenario_id=self.scenario["scenario_id"],
-            simulation_control=self._simulation_control(),                              # 新增：把 Excel 参数注入 IR
+            simulation_control=self._simulation_control(),                              # 仿真控制参数只从 scenario JSON 注入 IR
             business_notes=list(self.scenario.get("builder_notes", [])),
             metadata={
                 "input_mode": self.scenario.get("input_mode", "parameter"),
                 "extractor": "ParameterIRExtractor",
                 "ontology_schema": "production_system_ontology_v2",
                 "parameter_workbook_path": self.path,
+                "simulation_control_source": "scenario_json",
             },
         )
 
@@ -218,39 +217,37 @@ class ParameterIRExtractor:
         return str(path.resolve())
 
     def _simulation_control(self) -> IRSimulationControl:
-        values = {
-            _text(r.get("parameter")): r.get("value")
-            for r in self.simulation_control
-            if _text(r.get("parameter"))
-        }
+        values = self.scenario.get("simulation_control")
+        if not isinstance(values, dict):
+            raise ValueError("scenario['simulation_control'] must be defined in the scenario JSON.")
 
         required = {"simulation_time_s", "warm_up_time_s", "replications"}
         missing = required - set(values)
         if missing:
-            raise ValueError(f"SimulationControl is missing required parameters: {sorted(missing)}")
+            raise ValueError(f"scenario['simulation_control'] is missing required parameters: {sorted(missing)}")
 
         simulation_time_s = _float(values.get("simulation_time_s"))
         warm_up_time_s = _float(values.get("warm_up_time_s"))
         replications = _int(values.get("replications"))
 
         if simulation_time_s is None or simulation_time_s <= 0:
-            raise ValueError("SimulationControl.simulation_time_s must be greater than 0")
+            raise ValueError("scenario['simulation_control'].simulation_time_s must be greater than 0")
 
         if warm_up_time_s is None or warm_up_time_s < 0:
-            raise ValueError("SimulationControl.warm_up_time_s must be greater than or equal to 0")
+            raise ValueError("scenario['simulation_control'].warm_up_time_s must be greater than or equal to 0")
 
         if warm_up_time_s >= simulation_time_s:
-            raise ValueError("SimulationControl.warm_up_time_s must be smaller than simulation_time_s")
+            raise ValueError("scenario['simulation_control'].warm_up_time_s must be smaller than simulation_time_s")
 
         if replications is None or replications <= 0:
-            raise ValueError("SimulationControl.replications must be a positive integer")
+            raise ValueError("scenario['simulation_control'].replications must be a positive integer")
 
         return IRSimulationControl(
             simulation_time_s=simulation_time_s,
             warm_up_time_s=warm_up_time_s,
             replications=replications,
             attributes={
-                "source_sheet": "SimulationControl",
+                "source": "scenario_json",
                 "parameter_keys": sorted(values),
             },
         )
@@ -331,7 +328,7 @@ class ParameterIRExtractor:
         if wait is not None:
             facts.append(self._num(oid, "waiting_power_kw", "EnergyParameterFact", "WaitingPower", "kW", wait, "resources"))
         if trans is not None:
-            facts.append(self._num(oid, "transition_energy_per_event", "EnergyParameterFact", "TransitionEnergyPerEvent", "energy/event", trans, "resources"))
+            facts.append(self._num(oid, "transition_energy_per_event", "EnergyParameterFact", "TransitionEnergyPerEvent", "kJ/event", trans, "resources"))
 
         if wp is not None and wait is not None and trans is not None:
             kind = "TransitionAugmentedStateBasedEnergyModel"
@@ -408,10 +405,18 @@ class ParameterIRExtractor:
     def _reliability_model(self, oid: str, r: Dict[str, Any]) -> Optional[IRReliabilityModel]:
         av = _float(r.get("availability_pct"))
         mttr = _float(r.get("mttr_s"))
+
         if av is None and mttr is None:
             return None
+
         if av is None or mttr is None:
             raise ValueError(f"{oid}: availability_pct and mttr_s must appear together")
+
+        if not (0.0 < av <= 100.0):
+            raise ValueError(f"{oid}: availability_pct must be in (0, 100], got {av}")
+
+        if mttr <= 0.0:
+            raise ValueError(f"{oid}: mttr_s must be greater than 0 seconds, got {mttr}")
 
         return IRReliabilityModel(
             model_id=f"{oid}_ReliabilityModel",
