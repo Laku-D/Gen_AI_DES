@@ -1,284 +1,290 @@
 from pathlib import Path
-
 from openai import OpenAI
+import json
 
+BUILDER_INPUT_RULES = """
+Builder input rules:
 
-RDF_COVERAGE_RULES = """
-RDF coverage rules:
+1. The KG-derived ordered builder input is the only scenario description.
+   Do not infer topology, stage membership, resource capability, demand behavior,
+   defect routing, or reliability from object names.
 
-1. The generated model must be a scenario model, not a toy model.
-   It is invalid to replace a multi-stage RDF graph with a generic production_process -> buffer -> transport_process example.
+2. Use these builder_input fields as authoritative when present:
+   - ordered_topology
+   - flow_edges
+   - process_stages
+   - parallel_groups
+   - inventory_nodes
+   - resource_parameters
+   - demand_policies
+   - defect_policies
+   - production_calendar
 
-2. Every kg:ProcessStage in the RDF graph must be represented in the SimPy model unless it is explicitly documented as non-executable in the RDF graph.
-   The generated code must preserve stage identity through names, dictionaries, objects, or stage_metrics keys.
+3. The generated model must represent the provided scenario, not a toy example.
+   Every executable process stage in process_stages must appear in the SimPy
+   process network and in stage_metrics or an equivalent metrics structure.
 
-3. Every kg:ActivityNode that is realized by a kg:Resource must participate in the simulated process network.
-   The corresponding kg:Resource must not be silently omitted.
+4. Preserve stage and resource identity exactly.
+   Stage names and resource ids must remain visible in dictionaries, function
+   arguments, stage_metrics keys, active_counters keys, and bottleneck outputs.
 
-4. Every kg:InventoryNode that is realized by a kg:Resource must be represented as an explicit SimPy inventory object.
-   Inventory behavior must not be replaced by a single global buffer unless the RDF graph itself only defines one inventory node.
+5. Use ordered_topology and flow_edges for material-flow connectivity.
+   Do not reorder stations alphabetically.
+   Do not invent missing stations or edges.
 
-5. Every kg:EntryNode and kg:ExitNode must be represented as source/sink boundary logic.
-   Exit nodes used by demand delivery or defect routing must be connected to the relevant process flow.
+6. Use inventory_nodes for buffers and inventories.
+   Distinct inventory nodes must remain distinct.
+   Do not collapse all buffers into one global buffer.
 
-6. If kg:DemandPolicy exists, generated code must create numerical demand-settlement logic and connect it to FulfillmentTracker.
-   DemandNode is an accounting node, not a production-flow process.
-   Demand must not consume StoreFGI with get(), must not inspect StoreFGI.level/items, and must not move individual objects from StoreFGI to SinkParts.
-   ProducedQuantity, FGILevel, DeliveredQuantity, TotalDemandQuantity, BacklogLevel, and LostSalesQuantity must come from FulfillmentTracker.
+7. Use resource_parameters for processing time, transport time, capacity,
+   energy, reliability, and quality parameters.
+   Do not invent parameter values when they are missing.
 
-7. If kg:DefectPolicy exists, generated code must route defective output according to kg:routesDefectiveOutputTo.
-   Do not represent defects only as an isolated final KPI counter if the RDF graph defines a defect sink.
+8. Use parallel_groups for parallel stages.
+   Parallel members must run in parallel, not sequentially.
+   A parallel group id is a structural stage identifier.
+   Member ids are executable resource identifiers unless builder_input explicitly
+   says otherwise.
+   Processing, transport, energy, reliability, and quality parameters must be
+   read from the executable member resource ids.
+   Do not use the group id as the parameter source unless the group id also
+   appears in resource_parameters with explicit parameters.
+   Launch one worker per member listed in the parallel group.
+   Each member worker must preserve its own member identity in active_counters
+   and stage_metrics.
+   The group id may be used for aggregation, reporting, or routing, but it must
+   not erase member-level execution identity.
 
-8. stage_metrics must not be empty when the RDF graph contains executable ProcessStages.
-   At minimum, track per-stage processed_count and utilization-related busy_time.
+9. Use runtime_config as the only source for:
+   - SIM_TIME
+   - WARM_UP
+   - RUNS
 
-9. Reliability RDF coverage rule:
-   If RDF contains a ReliabilityModel for a Resource, generated code must:
-   - create target-specific baseline availability and baseline MTTR variables;
-   - derive target-specific mtbf_s once using availability_to_mtbf_s(...);
-   - expose target-specific mtbf_s and mttr_s variables;
-   - create ReliabilityController with mtbf_s and mttr_s;
-   - use reliable_timeout(...) in the corresponding stage process.
-
-   If RDF does not contain ReliabilityModel for a Resource, generated code must not create ReliabilityController for it.
-
-SimPy storage and inventory contract:
-
-1. In this CFS RDF model, prefer simpy.Store(env, capacity=capacity) for discrete parts, buffers, inventories, and FGI.
-
-2. Do not define custom generator-based put(), get(), _put(), or _get() methods.
-
-3. A Python function or method that contains yield is a generator function.
-   Such a method must not be returned from put() or get().
-
-4. The following pattern is forbidden:
-
-    def put(self, item):
-        return self._put(item)
-
-    def _put(self, item):
-        yield ...
-
-   because yield inventory.put(item) will yield a raw Python generator, not a SimPy Event.
-
-5. If a custom Store-like wrapper is absolutely necessary, put() and get() must return SimPy Events directly:
-
-    class CapacityStore:
-        def __init__(self, env, capacity=float("inf")):
-            self.env = env
-            self.store = simpy.Store(env, capacity=capacity)
-
-        @property
-        def items(self):
-            return self.store.items
-
-        @property
-        def level(self):
-            return len(self.store.items)
-
-        def put(self, item):
-            return self.store.put(item)
-
-        def get(self):
-            return self.store.get()
-
-6. For ordinary single-part flow, valid usage is:
-
-    yield output_store.put(part)
-    part = yield input_store.get()
-
-7. Demand must not withdraw from Store-like FGI at all.
-   Do not generate:
-       yield StoreFGI.get(...)
-       yield finished_goods_container.get(...)
-       StoreFGI.level
-       len(StoreFGI.items)
-
-   Demand settlement must only call:
-       fulfillment_tracker.register_demand(...)
-
-   StoreFGI may optionally exist as a physical/debug final sink after OP130, but it is not consumed by demand.
-
-8. Do not mix simpy.Store and simpy.Container semantics:
-   - simpy.Store stores discrete part objects and uses put(item), get().
-   - simpy.Container stores numeric levels and uses put(amount), get(amount).
-   Prefer simpy.Store for this CFS RDF blueprint unless the whole generated model is consistently quantity-based.
-
-9. Generated code must not contain:
-   - def put(...): yield ...
-   - def get(...): yield ...
-   - def _put(...): yield ...
-   - def _get(...): yield ...
-   - yield inventory.put(item) where inventory.put(item) returns a generator
-   - yield finished_goods.get(delivered) when delivered is a float
-   - any demand_process that calls get() on StoreFGI or finished_goods_container
-   - any demand_process that accesses StoreFGI.level, StoreFGI.items, finished_goods_container.level, or finished_goods_container.items
-
-10. If an InventoryNode has ProcessingTime:
-   - Do not remove it.
-   - Do not ignore it.
-   - Do not convert the InventoryNode into a machine stage unless the RDF graph defines it as a ProcessStage.
-   - Implement it as timed buffer delay using a separate SimPy process.
-   - The capacity constraint belongs to the output buffer store.
-   - The processing/delay time belongs to the timed_buffer_process.
-
-   Recommended pattern:
-
-       def timed_buffer_process(env, input_store, output_store, delay_s):
-           while True:
-               part = yield input_store.get()
-               if delay_s > 0:
-                   yield env.timeout(delay_s)
-               yield output_store.put(part)
-
-   If delay_s is 0, the same pattern may still be used without timeout.
-   Do not implement timed buffer behavior by overriding put(), get(), _put(), or _get().
-
+10. Use blueprint code as the executable scaffold.
+    Fill run_simulation(seed) while preserving the blueprint helper functions
+    and required output contract.
 """
 
 
-RDF_STAGE_RULES = """
-RDF stage interpretation rules:
+TOPOLOGY_FLOW_RULES = """
+Topology and material-flow implementation rules:
 
-1. kg:FlowNode is topology.
-   kg:Resource is the behavior-bearing object.
-   kg:ProcessStage groups one or more Resources and defines process semantics.
+1. flow_edges define concrete material-flow connectivity.
+   For each directed edge src -> dst, the generated model must create a live
+   producer-consumer chain in which parts produced by src can eventually be
+   consumed by dst.
 
-2. Models are attached to kg:Resource, not directly to kg:FlowNode.
-   Use the Resource linked by kg:isRealizedBy / kg:realizesFlowNode to find behavior models and parameter facts.
+2. process_stages define executable behavior.
+   A process stage consumes parts from its configured input boundary, executes
+   processing, transport, assembly, reliability, and energy logic, and produces
+   parts to its configured output boundary.
 
-3. Use kg:hasStageInputNode and kg:hasStageOutputNode as explicit material-flow boundaries when present.
-   These boundaries override name-based guesses.
+3. If a process_stage has explicit input_nodes or output_nodes, those explicit
+   stage boundaries override generic routing for that stage.
+   Generic router processes must not compete with an executable stage for the
+   same input node.
 
-4. For kg:ParallelStage:
-   - kg:hasStageInputNode defines the shared upstream boundary;
-   - kg:hasStageMember defines the parallel Resource members;
-   - kg:hasStageOutputNode defines the merged downstream boundary;
-   - do not connect parallel members sequentially;
-   - do not create self-loop queues.
+4. Use process_stages.input_nodes and process_stages.output_nodes as the already-resolved stage execution boundaries.
+   These boundaries have been compiled deterministically from explicit stage boundaries, executable stage membership, and flow_edges.
+   Do not re-infer, override, reverse, or repair these boundaries using raw flow_edges.
+   Do not add router processes to compensate for a mismatch between generated code and process_stages boundaries; instead, implement the resolved boundaries directly.
 
-5. For kg:AssemblyProcess:
-   - synchronize all kg:hasStageInputNode inputs before processing;
-   - produce the assembled output to kg:hasStageOutputNode.
+5. Prefer one simpy.Store per flow node.
+   The default valid pattern is:
+       stores[node] = simpy.Store(env, capacity=...)
+       upstream process puts parts into stores[node]
+       downstream process gets parts from stores[node]
 
-6. For kg:DisassemblyProcess:
-   - consume from kg:hasStageInputNode;
-   - produce to one or more kg:hasStageOutputNode nodes according to the RDF graph.
+6. Do not create separate node_in and node_out stores for every flow node unless
+   an explicit pass-through or timed-buffer process connects them.
 
-7. For kg:TransportProcess:
-   - use kg:TransportLength and kg:TransportSpeed from the Resource's kg:TransportBehaviorModel;
-   - transport delay is length / speed when both values are present.
+7. The following pattern is invalid:
+       upstream process puts into stores[dst + "_in"]
+       downstream process gets from stores[dst + "_out"]
+   unless there is an explicit process:
+       part = yield stores[dst + "_in"].get()
+       optional delay
+       yield stores[dst + "_out"].put(part)
 
-8. For kg:AtomicStage + kg:OperationProcess:
-   - implement normal single-resource processing behavior using its processing model and parameter facts.
+8. Passive inventory and buffer nodes must not become dead-end stores.
+   If an inventory node receives parts, then either:
+   - downstream executable stages consume directly from that same store; or
+   - a router, pass-through, or timed-buffer process moves parts to the next
+     downstream boundary.
+
+9. If a buffer has StorageCapacity but no positive ProcessingTime and no explicit
+   delay_s, use a single-store buffer.
+
+10. If a buffer has a positive ProcessingTime or explicit delay_s, a split-store
+    timed-buffer design is allowed, but the generated model must include the
+    timed_buffer_process before the simulation starts.
+
+11. Never create a store that receives parts but is not consumed by any process.
+    Never create a process that waits on a store that no upstream process can fill.
+
+12. Generic routing must be conservative:
+    - use generic routing for passive flow nodes only;
+    - do not create generic routing for a node that is explicitly consumed by an
+      AssemblyProcess;
+    - do not create generic routing that competes with a process_stage for the
+      same input store.
+
+13. Assembly stages consume one part from each configured input_node and produce
+    one assembled part to the configured output_node.
+    Do not also create generic router processes that consume the same assembly
+    input_nodes and move them to the assembly member store.
+
+14. A parallel group id is structural.
+    Member ids are executable resources unless builder_input explicitly says
+    otherwise.
+    For each parallel member, use member-specific parameters from
+    resource_parameters.
+
+15. Use flow_edges to determine whether parallel members consume from
+    member-specific input stores or from a shared group input boundary.
+    Do not implement both designs simultaneously.
+
+16. If flow_edges explicitly contain upstream -> member and member -> downstream
+    edges for parallel members, each member worker must consume from its own
+    member input store and output to its own configured downstream store.
+
+17. If flow_edges do not contain member-level edges and the parallel group only
+    provides shared input_nodes/output_nodes, then members may compete for parts
+    from the shared input boundary and merge to the shared output boundary.
+
+18. Stage metrics and active counters must preserve executable member identity.
+    Group-level aggregation is allowed only in addition to member-level metrics,
+    not instead of them.
+
+19. Final-good production must be causally reachable from source nodes.
+    The generated model is invalid if sources produce parts and demand occurs but
+    the configured final-good stage can never receive parts.
 """
 
 
-RDF_PARAMETER_RULES = """
-RDF parameter interpretation rules:
+SIMULATION_SEMANTIC_RULES = """
+Simulation semantic rules:
 
-1. A kg:ParameterFact represents one domain attribute value.
-   Use kg:hasParameterType to identify the domain attribute type.
-   Use kg:hasNumericValue, kg:hasBooleanValue, or kg:hasStringValue as the value field.
-   Use kg:hasParameterUnit as the unit string when present.
+1. Material-flow storage model:
+   - The generated model must use simpy.Store for all material-flow queues,
+     buffers, inventories, handoff stores, source output stores, and FGI
+     physical/debug stores.
+   - Do not use simpy.Container anywhere in the material-flow network.
+   - Do not mix simpy.Store and simpy.Container.
+   - Do not generate compatibility branches that attempt to support both Store
+     and Container.
+   - Do not use hasattr(store, "capacity") to decide between get() and
+     get(amount).
 
-2. Do not treat hasNumericValue, hasBooleanValue, hasStringValue, hasParameterUnit, or isLocked as domain attribute types.
-   They are implementation fields of ParameterFact.
+2. Correct simpy.Store usage:
+   - simpy.Store stores discrete part objects.
+   - simpy.Store.get() takes no amount argument.
+   - simpy.Store.put(item) takes one discrete part object.
+   - Do not use numeric quantity values such as 1 as material-flow items.
+   - Source processes must create explicit part objects, for example:
+         part = {"variant": "default", "created_at": env.now}
+         yield output_store.put(part)
+   - Correct:
+         part = yield input_store.get()
+         yield output_store.put(part)
+   - Incorrect:
+         yield input_store.get(1)
+         part = yield input_store.get(1)
+         yield input_store.get(n)
+         yield output_store.put(1)
+         yield output_store.put(amount)
+   - If multiple discrete parts are required, call get() repeatedly:
+         items = []
+         for _ in range(n):
+             items.append((yield input_store.get()))
 
-3. Energy parameters:
-   - kg:WorkingPower and kg:WaitingPower are state power parameters.
-   - kg:TransitionEnergyPerEvent is event-based energy consumption.
-   - Always use the RDF unit as authoritative.
-   - For the current blueprint's FACTS-compatible accounting helpers, state power in kW over seconds is accumulated through energy_kj(...), and event energy in kJ/event is accumulated through event_energy_kj(...).
-   - If the RDF unit is different, convert explicitly before calling the helper or raise a clear error in generated code. Do not guess silently.
+3. Source behavior:
+   - Source processes must create discrete part objects and put them into a
+     simpy.Store.
+   - A simple placeholder object is acceptable, for example:
+         part = {"variant": "default", "created_at": env.now}
+         yield output_store.put(part)
+   - Do not model sources as numeric Container levels.
 
-4. Process parameters:
-   - kg:ProcessingTime belongs to a ProcessingTimeModel.
-   - kg:SetupTime belongs to a SetupTimeModel.
+4. Single-input stage behavior:
+   - A normal processing or transport stage must consume exactly one part object:
+         part = yield input_store.get()
+   - After processing, transport, reliability delay, energy accounting, and
+     defect check, the good part must be forwarded:
+         yield output_store.put(part)
 
-5. Reliability parameters:
-   - kg:Availability and kg:MeanTimeToRepair belong to a ReliabilityModel when present.
-   - Use them to model failures only if the generated model includes failure behavior for that Resource.
+5. Assembly behavior:
+   - An assembly stage must consume one part object from each required input
+     store.
+   - It must create one assembled output part and put it into the output store.
+   - Do not use get(1) for assembly inputs.
+   - Do not treat assembly inputs as numeric quantities.
 
-6. Transport parameters:
-   - kg:TransportLength and kg:TransportSpeed belong to a TransportBehaviorModel.
-   - Use them for transport delay when the stage process type is kg:TransportProcess.
+6. Inventory and timed-buffer behavior:
+   - Inventory nodes with StorageCapacity must be simpy.Store(env, capacity=capacity).
+   - If an inventory node has ProcessingTime or delay_s, implement the delay as
+     a separate timed buffer process:
+         part = yield input_store.get()
+         yield env.timeout(delay_s)
+         yield output_store.put(part)
+   - Do not implement inventory delay using Container.get(amount).
 
-7. Demand parameters:
-   - kg:AverageDemandQuantity, kg:BacklogAllowed, and kg:MustEventuallyFulfill belong to kg:DemandPolicy.
-   - kg:demandFrequency and kg:demandIntervalS are direct DemandPolicy attributes.
-   - DemandPolicy must drive FulfillmentTracker, not a separate disconnected counter.
+7. Processing:
+   - ProcessingTime controls processing delay.
+   - TransportLength / TransportSpeed controls transport delay as length / speed.
+   - StorageCapacity controls simpy.Store capacity.
 
-8. Quality parameters:
-   - kg:DefectRate belongs to kg:DefectPolicy.
-   - kg:routesDefectiveOutputTo identifies the defective-output sink.
+8. Energy:
+   - Use EnergyTracker for all energy accounting.
+   - WorkingPower must be recorded through record_working(...).
+   - WaitingPower must be recorded through record_waiting(...) when explicit
+     waiting, repair, blocking, or idle time is modeled.
+   - TransitionEnergyPerEvent must be recorded through record_transition(...).
+   - Do not invent a separate total energy formula.
+
+9. Reliability:
+   - A resource is reliability-capable only when builder_input provides both
+     Availability and MeanTimeToRepair for that resource.
+   - For reliability-capable resources, create target-specific
+     baseline_availability_pct, baseline_mttr_s, mtbf_s, mttr_s, and
+     ReliabilityController variables.
+   - Construct ReliabilityController with mtbf_s and mttr_s, not availability_pct.
+   - Reliability-capable stages must use reliability.reliable_timeout(...).
+   - Non-reliability-capable stages must use plain env.timeout(...).
+
+10. Demand and finished goods:
+   - Demand is numerical settlement, not physical withdrawal from StoreFGI.
+   - Demand must use FulfillmentTracker.register_demand(...).
+   - Final good production must call fulfillment_tracker.record_finished_goods(...).
+   - Backlog must come from FulfillmentTracker.
+   - Produced Parts and Throughput must not be calculated from DeliveredQuantity.
+   - Demand must never call StoreFGI.get(), StoreFGI.get(1), or any
+     finished_goods_store.get(...).
+
+11. Defects:
+   - DefectRate controls defective branching at the configured defect source.
+   - Defective parts must be counted by SinkDefects or equivalent CountingSink.
+   - Defective parts must not continue to the good downstream path.
+   - Defects KPI must not be hard-coded as zero.
+
+12. WIP:
+   - WIP must use periodic sampling.
+   - WIP must include intermediate stores and active processing counters.
+   - WIP must exclude raw sources, StoreFGI, SinkParts, and SinkDefects.
+   - Do not hard-code WIP as 0.0 when executable stages or intermediate stores exist.
 """
 
 
-BLUEPRINT_CONTRACT_RULES = """
-Blueprint contract rules:
+OUTPUT_CONTRACT_RULES = """
+Output contract rules:
 
-1. The blueprint is the executable scaffold.
-   Fill run_simulation(seed) with RDF-derived SimPy logic.
-
-2. SIM_TIME, WARM_UP, and RUNS must be set from runtime_config only.
-   Do not read kg:simulationTimeS, kg:warmUpTimeS, or kg:replications from RDF triples.
-
-3. Use the blueprint helpers:
-   - energy_kj(...)
-   - event_energy_kj(...)
-   - build_energy_observables(...)
-   - EnergyTracker
-   - availability_to_mtbf_s(...)
-   - ReliabilityController
-   - FulfillmentTracker
-   - CountingSink
-   - demand_process(...)
-   - wait_for_fgi_capacity(...) when FGI capacity should block final production
-   - make_stage_metrics(...)
-   - record_stage_completion(...)
-   - start_wip_sampling(...)
-   - sample_wip_process(...)
-   - compute_average_wip(...)
-   - build_observables(...)
-   - build_kpis(...)
-   - build_result(...)
-   - build_bottleneck_counter(...)
-   - print_required_outputs(...)
-
-4. Internal observables may be used to calculate KPIs, but they must not be printed in the final report.
-   The final report must contain only the Required KPI/output contract and Bottleneck Frequency sections.
-
-5. Do not invent a separate TotalEnergyConsumption formula.
-   Use build_energy_observables(...) so that:
-       TotalEnergyConsumption =
-       WorkingEnergyConsumption + WaitingEnergyConsumption + TransitionEnergyConsumption
-
-6. Use FulfillmentTracker as the authoritative numerical state for FGI and demand accounting.
-   StoreFGI and SinkParts have different semantics:
-   - StoreFGI represents finished-goods inventory / optional physical-debug final sink after OP130.
-   - SinkParts represents fulfilled customer demand / delivered quantity.
-   - DemandNode must not be modeled as a physical process that consumes StoreFGI.
-   - DemandNode must not call StoreFGI.get(...), finished_goods_container.get(...), StoreFGI.level, or StoreFGI.items.
-   - DemandNode must only call FulfillmentTracker.register_demand(...).
-   - SinkParts should be represented by DeliveredQuantity or a numerical delivered counter updated from the delivered value returned by register_demand(...).
-
-   Final good production must be recorded when OP130 completes a good part:
-       fulfillment_tracker.record_finished_goods("default", quantity=1.0)
-
-   Do not compute backlog directly as demand minus throughput.
-
-7. run_simulation(seed) must return:
+1. run_simulation(seed) must return:
        build_result(kpis, stage_metrics)
 
-   Produced Parts and Throughput must be based on ProducedQuantity or OP130 good-completion count.
-   Produced Parts must not be set equal to DeliveredQuantity.
-   Throughput must not be calculated from DeliveredQuantity.
-
-8. Keep final output centralized through:
+2. The main reporting block must call:
        print_required_outputs(mean_kpis, bottleneck_counter)
 
-9. The generated final output must include:
+3. Final output must include exactly these sections and fields:
 
        === Required KPI/output contract ===
        Produced Parts = ...
@@ -290,316 +296,138 @@ Blueprint contract rules:
        === Bottleneck Frequency over runs ===
        Stage_XXX: N times
 
-10. The generated final output must not include:
-       === Ontology Observables ===
+4. Final output must not print Ontology Observables.
 
-Energy accounting rule:
+5. The bottleneck section header must remain exactly:
+       === Bottleneck Frequency over runs ===
 
-Use EnergyTracker for simulation energy accounting.
-
-Create one EnergyTracker per run:
-    energy_tracker = EnergyTracker()
-
-For every executable ProcessStage, TransportProcess, AssemblyProcess, and ParallelStage member:
-- read the Resource's WorkingPower parameter from RDF;
-- after the stage finishes its processing/transport/assembly delay, call:
-      energy_tracker.record_working(working_power_kw, busy_time_s)
-
-If WaitingPower and explicit waiting/idle/blocking/failure time are modeled:
-- call:
-      energy_tracker.record_waiting(waiting_power_kw, waiting_time_s)
-
-If TransitionEnergyPerEvent exists:
-- call:
-      energy_tracker.record_transition(transition_energy_kj_per_event, event_count=1.0)
-
-At KPI calculation time:
-    energy = energy_tracker.observables()
-
-Do not call build_energy_observables() with default zero arguments at the end of run_simulation unless the RDF graph truly contains no energy parameters.
-
-Reliability / downtime simulation rule:
-
-ReliabilityModel applicability is input-driven.
-
-A Resource is reliability-capable if and only if the RDF graph contains a ReliabilityModel with both:
-- Availability
-- MeanTimeToRepair
-
-Do not infer reliability from FlowNode type alone.
-Do not create ReliabilityController for a Resource that has no RDF ReliabilityModel.
-
-Baseline reliability initialization:
-
-For every reliability-capable Resource used by an executable stage, generated code must create target-specific baseline variables:
-
-    OP10_baseline_availability_pct = 92.0
-    OP10_baseline_mttr_s = 85.0
-
-    OP10_mtbf_s = availability_to_mtbf_s(
-        OP10_baseline_availability_pct,
-        OP10_baseline_mttr_s,
-    )
-
-    OP10_mttr_s = OP10_baseline_mttr_s
-
-Then create the controller using mtbf_s and mttr_s:
-
-    OP10_reliability = ReliabilityController(
-        env,
-        "OP10",
-        mtbf_s=OP10_mtbf_s,
-        mttr_s=OP10_mttr_s,
-    )
-
-Do not construct ReliabilityController with availability_pct.
-
-Correct:
-    ReliabilityController(env, "OP10", mtbf_s=OP10_mtbf_s, mttr_s=OP10_mttr_s)
-
-Incorrect:
-    ReliabilityController(env, "OP10", availability_pct=92.0, mttr_s=85.0)
-
-Runtime stage behavior:
-
-For every reliability-capable processing, transport, assembly, timed-buffer, and parallel-member stage:
-- use:
-      yield env.process(OP10_reliability.reliable_timeout(duration_s))
-- do not use plain env.timeout(duration_s).
-
-For non-reliability-capable stages:
-- use plain env.timeout(duration_s).
-
-Stage metrics:
-- elapsed time must include repair delay:
-      start = env.now
-      yield env.process(OP10_reliability.reliable_timeout(duration_s))
-      elapsed = env.now - start
-      record_stage_completion(stage_metrics, "OP10", elapsed)
-
-Energy:
-- working energy must use the nominal productive duration:
-      energy_tracker.record_working(working_power_kw, duration_s)
-
-If WaitingPower is available and repair time is measured:
-      energy_tracker.record_waiting(waiting_power_kw, repair_delta)
-
-Reliability adaptation semantics:
-
-After baseline initialization, mtbf_s and mttr_s are independent runtime variables.
-
-For decrease_down_time:
-- Adapter must modify only the target mttr_s variable.
-- mtbf_s must remain unchanged.
-- availability_pct must remain unchanged.
-- mtbf_s must not be recomputed after mttr_s changes.
-
-For increase_availability:
-- Adapter must modify only the target mtbf_s variable.
-- mttr_s must remain unchanged.
-- availability_pct must remain unchanged.
-- mttr_s must not be recomputed.
-
-Generated code must expose both target-specific variables:
-    OP10_mtbf_s
-    OP10_mttr_s
-
-Generated stage helper pattern:
-
-The generated process_stage, transport_stage, assembly_stage, timed_buffer_process, and parallel worker functions must accept an optional reliability argument.
-
-For processing stages, use this pattern:
-
-    def process_stage(
-        env,
-        stage_name,
-        input_store,
-        output_store,
-        processing_time,
-        working_power,
-        energy_tracker,
-        stage_metrics,
-        active_counter,
-        reliability=None,
-        waiting_power=0.0,
-        defect_rate=0.0,
-        defect_sink=None,
-    ):
-        while True:
-            part = yield input_store.get()
-            active_counter[0] += 1
-            start = env.now
-
-            before_failed = reliability.failed_time_total if reliability is not None else 0.0
-
-            if reliability is not None:
-                yield env.process(reliability.reliable_timeout(processing_time))
-            else:
-                yield env.timeout(processing_time)
-
-            elapsed = env.now - start
-            repair_delta = (
-                reliability.failed_time_total - before_failed
-                if reliability is not None
-                else 0.0
-            )
-
-            energy_tracker.record_working(working_power, processing_time)
-            if waiting_power and repair_delta > 0:
-                energy_tracker.record_waiting(waiting_power, repair_delta)
-
-            record_stage_completion(stage_metrics, stage_name, elapsed)
-            active_counter[0] -= 1
-
-            if defect_rate > 0.0 and random.random() < defect_rate:
-                if defect_sink is not None:
-                    defect_sink.record(1.0)
-                continue
-
-            yield output_store.put(part)
-
-Transport, assembly, timed-buffer, and parallel-member stages must follow the same reliability pattern:
-- if reliability is not None, use reliability.reliable_timeout(duration_s);
-- otherwise use env.timeout(duration_s);
-- record elapsed time, not only nominal duration;
-- active counters must cover the whole elapsed stage time.
-
-Terminal accounting sink rule:
-
-Use CountingSink for terminal accounting sinks.
-
-SinkParts:
-- represents fulfilled demand / delivered quantity;
-- should be created as CountingSink("SinkParts");
-- must be updated from the delivered value returned by FulfillmentTracker.register_demand(...).
-
-SinkDefects:
-- represents defective output routed from OP100 according to DefectPolicy / routesDefectiveOutputTo;
-- should be created as CountingSink("SinkDefects");
-- must be updated when OP100 generates a defective part;
-- defective output must call:
-      SinkDefects.record(1.0)
-- defective parts must not silently disappear through pass;
-- defective parts must not be forwarded to the good downstream path.
-
-Final Defects KPI:
-- defects passed to build_kpis(...) must come from SinkDefects.value().
-
-WIP accounting rule:
-
-Use Nils-style periodic WIP sampling.
-
-Create WIP samples once per simulation run:
-    wip_samples = start_wip_sampling()
-
-Maintain active counters for executable stages:
-    active_counters = {"OP10": [0], "OP20": [0], ...}
-
-When a stage starts processing a part:
-    active_counters[stage_name][0] += 1
-
-When that stage finishes processing the part:
-    active_counters[stage_name][0] -= 1
-
-For ParallelStage members, each member must use its own active counter key.
-
-Start the sampling process before env.run(...):
-    env.process(sample_wip_process(
-        env,
-        wip_samples,
-        inventory_stores=[...],
-        active_counters=active_counters,
-        sample_interval_s=60.0,
-    ))
-
-The inventory_stores list must include intermediate buffers and handoff stores that contain WIP.
-It must exclude:
-- raw source stores;
-- StoreFGI;
-- SinkParts;
-- SinkDefects;
-- terminal accounting sinks.
-
-At KPI calculation time:
-    avg_wip = compute_average_wip(wip_samples)
-
-The WIP value passed to build_kpis(...) must be avg_wip.
-Do not hard-code wip=0.0 when executable stages or intermediate inventories exist.
+   because optimizer.py parses model output using this header.
 """
 
 
 INSPECTOR_RULES = """
 Inspector repair rules:
 
-Reject and repair generated code if:
-1. it implements a toy model while the RDF graph contains multiple ProcessStages or Resources;
-2. any RDF-declared ProcessStage is omitted without explanation;
-3. ActivityNode Resources are not represented in the SimPy process network;
-4. InventoryNodes are collapsed into one global buffer despite distinct RDF inventory nodes;
-5. kg:hasStageInputNode or kg:hasStageOutputNode triples are ignored;
-6. ParallelStage is implemented as sequential execution, duplicated item generation, or self-loop queues;
-7. AssemblyProcess does not synchronize its input nodes;
-8. TransportProcess ignores TransportLength / TransportSpeed when both are present;
-9. DemandPolicy is present but FulfillmentTracker is not used as the numerical state for FGILevel, ProducedQuantity, DeliveredQuantity, and BacklogLevel;
-10. DefectPolicy is present but defective output is not routed to kg:routesDefectiveOutputTo;
-11. SIM_TIME, WARM_UP, or RUNS are read from RDF triples rather than runtime_config;
-12. energy observables do not use build_energy_observables(...);
-13. state-power energy is not accumulated through energy_kj(...) or an explicitly justified unit conversion;
-14. TransitionEnergyPerEvent is not accumulated through event_energy_kj(...) or an explicitly justified unit conversion;
-15. backlog is computed as demand minus throughput instead of using FulfillmentTracker;
-16. Produced Parts is set equal to DeliveredQuantity or Throughput is calculated from DeliveredQuantity;
-17. OP130 completes a good part but does not call fulfillment_tracker.record_finished_goods(...);
-18. demand_process receives StoreFGI or finished_goods_container as an argument;
-19. demand_process calls get() on StoreFGI or any FGI store;
-20. demand_process accesses .level or .items of StoreFGI or any FGI store;
-21. demand_process moves individual objects from StoreFGI to SinkParts;
-22. SinkParts is modeled as the direct production-flow successor of OP130 rather than as fulfilled-demand accounting;
-23. run_simulation(seed) does not return build_result(kpis, stage_metrics);
-24. stage_metrics is empty while RDF contains executable ProcessStages;
-25. print_required_outputs(mean_kpis, bottleneck_counter) is missing from the main reporting block;
-26. final output prints Ontology Observables.
+Inspect and repair the generated code against:
+- KG-derived ordered builder input
+- runtime_config
+- blueprint code
+- required output contract
 
-SimPy storage repair rules:
-27. Reject and repair any custom storage class where put(), get(), _put(), or _get() contains yield.
-28. Store-like put(item) and get() must return SimPy Events directly.
-29. If the model uses simpy.Store, do not call get(n). Use repeated get() calls in a loop for non-demand physical flow only.
-30. If the model uses simpy.Container, then the whole flow must be numeric quantities rather than part objects.
-31. Repair any CapacityStore implementation that returns a generator from put() or get().
-32. Reject and repair any demand withdrawal code. Demand must not call get() on StoreFGI or any finished-goods store.
-33. Reject and repair any demand code that inspects StoreFGI.level, StoreFGI.items, finished_goods_container.level, or finished_goods_container.items.
+Reject and repair the code if:
 
-Reject and repair generated code if:
-- RDF contains ReliabilityModel for an executable Resource but no ReliabilityController is created for that Resource;
-- ReliabilityController is created for a Resource that has no RDF ReliabilityModel;
-- ReliabilityController is constructed with availability_pct instead of mtbf_s;
-- target-specific mtbf_s variables are missing for reliability-capable Resources;
-- target-specific mttr_s variables are missing for reliability-capable Resources;
-- target-specific baseline availability variables are missing for reliability-capable Resources;
-- target-specific baseline MTTR variables are missing for reliability-capable Resources;
-- mtbf_s is recomputed from modified mttr_s after initialization;
-- a reliability-capable stage uses plain env.timeout(duration_s) instead of reliability.reliable_timeout(duration_s);
-- a reliability-capable stage does not pass reliability=<target>_reliability into its stage helper call;
-- stage elapsed time ignores repair delay;
-- decrease_down_time cannot be applied because no target-specific mttr_s variable exists;
-- increase_availability cannot be applied because no target-specific mtbf_s variable exists;
-- C1 is given ReliabilityController when the RDF graph does not contain ReliabilityModel for C1;
-- SourceParts, SourceCarbonFiberStripes, Demand1, StoreFGI, SinkParts, or SinkDefects are given ReliabilityController without RDF ReliabilityModel.
+Scenario coverage:
+1. It implements a toy model instead of the provided scenario.
+2. It omits executable process stages from builder_input.
+3. It collapses distinct inventory nodes into one global buffer.
 
-Reject and repair generated code if:
-- OP100 defect branch only uses pass;
-- SinkDefects is not represented as CountingSink or equivalent numerical counter;
-- SinkDefects is not updated when a defective part is produced;
-- Defects KPI is hard-coded as 0.0;
-- defective parts are forwarded to the good downstream path.
+Parallel-stage rules:
+4. It implements a parallel group as sequential member execution.
+5. It launches multiple identical workers using only the parallel group id while
+   ignoring the member ids listed in builder_input.
+6. It reads ProcessingTime, WorkingPower, WaitingPower, Availability,
+   MeanTimeToRepair, TransportLength, TransportSpeed, or DefectRate from the
+   group id when those parameters are only defined on member resource ids.
+7. It fails to launch one worker per parallel member.
+8. It fails to preserve member identity in active_counters or stage_metrics.
+9. It collapses all member metrics into only the group id without preserving
+   member-level execution traces.
 
-Reject and repair generated code if:
-- WIP is hard-coded as 0.0 while executable stages or intermediate stores exist;
-- wip_samples is never created;
-- sample_wip_process(...) is never started before env.run(...);
-- active processing parts are not counted in WIP;
-- StoreFGI, SinkParts, or SinkDefects are included in WIP.
+Demand and FGI:
+10. It ignores demand_policies or does not use FulfillmentTracker.
+11. It withdraws demand physically from StoreFGI.
+12. It computes backlog as demand minus throughput.
+13. It sets Produced Parts equal to DeliveredQuantity.
+14. It calculates Throughput from DeliveredQuantity.
+
+Defects:
+15. It ignores defect_policies or lets defective parts continue downstream.
+16. It hard-codes Defects, WIP, Energy, or Backlog.
+
+Reliability:
+17. It creates ReliabilityController for resources without reliability parameters.
+18. It fails to create ReliabilityController for reliability-capable resources.
+19. It constructs ReliabilityController with availability_pct instead of mtbf_s.
+20. It uses plain env.timeout(...) for reliability-capable stages.
+21. It fails to expose target-specific mtbf_s and mttr_s variables for
+    reliability-capable resources.
+22. It creates ReliabilityController, mtbf_s, or mttr_s only inside a generic
+    parameter lookup function, instead of exposing target-specific variables in
+    run_simulation(seed).
+
+SimPy storage:
+23. It uses simpy.Container anywhere in the material-flow network.
+24. It mixes simpy.Store and simpy.Container in the material-flow network.
+25. It calls get(...) with any argument on a material-flow store.
+    Invalid examples:
+        yield store.get(1)
+        part = yield store.get(1)
+        yield input_store.get(n)
+        yield input_store.get(batch_size)
+    Correct:
+        part = yield input_store.get()
+26. It uses numeric literals or numeric quantities as material-flow Store items.
+    Invalid:
+        yield output_store.put(1)
+        yield output_store.put(amount)
+    Correct:
+        yield output_store.put(part)
+    Source processes must create explicit part objects before putting them into
+    a Store.
+27. It creates compatibility logic that switches between Store and Container behavior.
+28. It uses hasattr(..., "capacity") to decide whether to call get() or get(amount).
+29. It defines custom put(), get(), _put(), or _get() methods containing yield.
+
+Material-flow continuity:
+30. It creates node_in and node_out stores for flow nodes but does not create an
+    explicit process that transfers parts from node_in to node_out.
+31. It routes parts into dst_in while the downstream stage or router waits on dst_out.
+32. It creates any store that can receive parts but is never consumed by any process.
+33. It creates any process that waits on a store that no upstream process can fill.
+34. It creates generic routing for assembly input nodes that are already consumed
+    directly by an AssemblyProcess.
+35. It lets a generic router and an AssemblyProcess compete for the same input store.
+36. It implements a parallel group using both shared group-boundary consumption
+    and member-level flow_edges at the same time.
+37. It ignores member-level flow_edges when those edges explicitly define
+    upstream -> member and member -> downstream connectivity.
+38. It launches parallel workers that all consume from the structural group input
+    boundary even though member-level input edges exist.
+39. It records only group-level metrics for a parallel group and loses
+    member-level stage_metrics or active_counters.
+40. It allows sources to continuously produce parts while the final-good stage is
+    unreachable.
+41. It produces valid-looking KPI output with Produced Parts equal to 0 while WIP
+    is positive and demand/backlog is positive, unless the scenario explicitly
+    represents a no-production case.
+42. It contains inventory or buffer nodes with positive capacity that can fill up
+    but cannot release parts to any downstream process.
+43. It sends parts to StoreFGI without calling FulfillmentTracker.record_finished_goods(...)
+    at the configured final-good completion point.
+44. It calls FulfillmentTracker.record_finished_goods(...) from a stage that is
+    not causally connected to the configured material-flow path.
+
+WIP and output:
+45. It fails to create WIP sampling when executable stages or buffers exist.
+46. It includes raw sources, StoreFGI, SinkParts, or SinkDefects in WIP sampling.
+47. It omits build_result(kpis, stage_metrics).
+48. It omits print_required_outputs(mean_kpis, bottleneck_counter).
+49. It changes or omits the required bottleneck section header:
+       === Bottleneck Frequency over runs ===
+
+Python source validity:
+50. The returned code must be syntactically valid Python source code.
+51. The returned code must be directly executable as a complete Python script.
+52. The returned code must not contain pseudo-code, markdown fences, explanations,
+    incomplete fragments, or partially repaired code.
+53. All function calls, process registrations, helper definitions, loops,
+    conditionals, indentation blocks, and imports must be valid Python syntax.
+54. Use one consistent argument-passing style within each function call:
+    either positional arguments only, or keyword arguments only after all
+    positional arguments have already been provided.
+55. Do not return code that would fail before simulation starts due to syntax,
+    indentation, argument-ordering, or incomplete-expression errors.
 """
-
 
 class ModelBuilder:
     def __init__(self, client: OpenAI):
@@ -608,17 +436,17 @@ class ModelBuilder:
     def build(
         self,
         blueprint_code: str,
-        data_graph_path: str,
+        builder_input: dict,
         runtime_config: dict,
         model: str = "o3-mini",
     ) -> str:
-        rdf_graph_text = self._read_text(data_graph_path)
+        builder_input_text = json.dumps(builder_input, indent=2, ensure_ascii=False)
         runtime_block = self._runtime_block(runtime_config)
 
         print("\nBuilder activated:")
         initial_model = self._call_builder(
             blueprint_code=blueprint_code,
-            rdf_graph_text=rdf_graph_text,
+            builder_input_text=builder_input_text,
             runtime_block=runtime_block,
             model=model,
         )
@@ -627,7 +455,7 @@ class ModelBuilder:
         return self._call_inspector(
             initial_code=initial_model,
             blueprint_code=blueprint_code,
-            rdf_graph_text=rdf_graph_text,
+            builder_input_text=builder_input_text,
             runtime_block=runtime_block,
             model=model,
         )
@@ -657,21 +485,21 @@ class ModelBuilder:
     def _call_builder(
         self,
         blueprint_code: str,
-        rdf_graph_text: str,
+        builder_input_text: str,
         runtime_block: str,
         model: str,
     ) -> str:
         prompt = (
-            "Generate one complete executable Python SimPy model from the RDF graph and blueprint.\n"
+            "Generate one complete executable Python SimPy model from the KG-derived ordered builder input and blueprint.\n"
             "Return raw Python source code only. Do not include markdown fences or explanations.\n\n"
-            "The generated model must implement the RDF scenario, not an illustrative toy model.\n\n"
+            "The generated model must implement the provided scenario, not an illustrative toy model.\n"
             f"{runtime_block}\n"
-            f"{RDF_COVERAGE_RULES}\n"
-            f"{RDF_STAGE_RULES}\n"
-            f"{RDF_PARAMETER_RULES}\n"
-            f"{BLUEPRINT_CONTRACT_RULES}\n"
-            "RDF graph:\n"
-            f"```turtle\n{rdf_graph_text}\n```\n\n"
+            f"{BUILDER_INPUT_RULES}\n"
+            f"{TOPOLOGY_FLOW_RULES}\n"
+            f"{SIMULATION_SEMANTIC_RULES}\n"
+            f"{OUTPUT_CONTRACT_RULES}\n"
+            "KG-derived ordered builder input:\n"
+            f"```json\n{builder_input_text}\n```\n\n"
             "Blueprint code:\n"
             f"```python\n{blueprint_code}\n```\n"
         )
@@ -690,21 +518,21 @@ class ModelBuilder:
         self,
         initial_code: str,
         blueprint_code: str,
-        rdf_graph_text: str,
+        builder_input_text: str,
         runtime_block: str,
         model: str,
     ) -> str:
         prompt = (
-            "Inspect and repair the generated Python SimPy model against the RDF graph and blueprint contract.\n"
+            "Inspect and repair the generated Python SimPy model against the KG-derived ordered builder input and blueprint contract.\n"
             "Return raw executable Python source code only. Do not include markdown fences or explanations.\n\n"
             f"{runtime_block}\n"
-            f"{RDF_COVERAGE_RULES}\n"
-            f"{RDF_STAGE_RULES}\n"
-            f"{RDF_PARAMETER_RULES}\n"
-            f"{BLUEPRINT_CONTRACT_RULES}\n"
+            f"{BUILDER_INPUT_RULES}\n"
+            f"{TOPOLOGY_FLOW_RULES}\n"
+            f"{SIMULATION_SEMANTIC_RULES}\n"
+            f"{OUTPUT_CONTRACT_RULES}\n"
             f"{INSPECTOR_RULES}\n"
-            "RDF graph:\n"
-            f"```turtle\n{rdf_graph_text}\n```\n\n"
+            "KG-derived ordered builder input:\n"
+            f"```json\n{builder_input_text}\n```\n\n"
             "Blueprint code:\n"
             f"```python\n{blueprint_code}\n```\n\n"
             "Generated code to inspect:\n"

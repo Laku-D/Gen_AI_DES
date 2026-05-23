@@ -11,7 +11,8 @@ from agents.evaluator import Evaluater
 from agents.cpdagent import CPD
 
 from kg.scenario_loader import ScenarioLoader                                  
-from kg.builders.rdf_graph_builder import RDFGraphBuilder                       
+from kg.builders.rdf_graph_builder import RDFGraphBuilder
+from kg.sparql_views import compile_builder_input_from_graph                       
 from kg.builder_input_loader import load_builder_text_inputs                    
 from kg.action_space import ActionSpaceCompiler                                 
 
@@ -236,13 +237,32 @@ def main():
 
     graph_info = build_run_graph(scenario_loader, scenario, final_path)
 
-    print("Scenario graph built from ScenarioIR.") 
+    print("Scenario graph built from ScenarioIR.")
     print(f"Scenario graph triples: {graph_info['triple_count']}")
     print(f"Scenario graph path: {graph_info['path']}")
 
-    action_space_payload = compile_action_space(scenario, final_path)           # 编译 KG-derived action space
+    run_data_graph_path = scenario["kg"]["data_graph_path"]                     # 本轮 run-local RDF graph 路径
 
-    run_data_graph_path = scenario["kg"]["data_graph_path"]                     # 本轮 run-local RDF graph 路径，供 Builder 使用
+    # ------------------------------------------------------------------
+    # 2.1 Compile KG-derived ordered builder input
+    # RDF/KG -> SPARQL/RDFLib views -> builder_input.json
+    # ------------------------------------------------------------------
+    builder_input_payload = compile_builder_input_from_graph(run_data_graph_path)
+
+    builder_input_path = Path(final_path) / "kg" / f"{scenario_id}_builder_input.json"
+    builder_input_path.parent.mkdir(parents=True, exist_ok=True)
+    builder_input_path.write_text(
+        pretty_json(builder_input_payload),
+        encoding="utf-8",
+    )
+
+    print(f"KG-derived builder input saved to: {builder_input_path}")
+
+    # ------------------------------------------------------------------
+    # 2.2 Compile KG-derived action space
+    # RDF/KG + rules JSON -> action_space.json
+    # ------------------------------------------------------------------
+    action_space_payload = compile_action_space(scenario, final_path)
 
     aux_inputs = load_builder_text_inputs(scenario)
     cpd_info = aux_inputs["cpd_info"]                                           # CPD 信息从 scenario 辅助输入读取
@@ -254,9 +274,10 @@ def main():
     runtime_config = scenario["simulation_control"]                             # 仿真运行参数来自 scenario JSON
 
     builder = ModelBuilder(client)
+
     model_code = builder.build(
         blueprint_code=blueprint_code,
-        data_graph_path=run_data_graph_path,
+        builder_input=builder_input_payload,
         runtime_config=runtime_config,
     )
 
