@@ -103,11 +103,11 @@ class RDFGraphBuilder:
         return target
 
     def _prepare_indexes(self, ir: ScenarioIR) -> None:
-        """Build lightweight lookup indexes used only for derived stage-boundary triples.
+        """Build lookup indexes for stage-boundary triple emission.
 
-        This method does not validate graph correctness. It only prepares
-        resource-to-node and topology maps so _process_stage() can emit
-        kg:hasStageInputNode / kg:hasStageOutputNode for special stages.
+        Prepares resource-to-node and topology maps so _stage_boundaries()
+        can emit kg:hasStageInputNode / kg:hasStageOutputNode for every stage.
+        Does not validate graph correctness.
         """
         self._resource_to_node = {
             resource.resource_id: resource.flow_node_id
@@ -121,6 +121,21 @@ class RDFGraphBuilder:
                 continue
             self._outgoing_by_node.setdefault(edge.src_node_id, []).append(edge.dst_node_id)
             self._incoming_by_node.setdefault(edge.dst_node_id, []).append(edge.src_node_id)
+
+        # Pre-compute parallel group member node sets.
+        # Used in _stage_boundaries() to detect fan-out into a parallel group:
+        # when ALL outgoing nodes of a stage member belong to the same parallel group,
+        # the upstream stage should output to a self-named shared handoff store
+        # (e.g. stores["OP60"]) rather than to separate per-member stores.
+        self._parallel_member_node_sets: list[frozenset[str]] = [
+            frozenset(
+                self._resource_to_node[mid]
+                for mid in stage.member_resource_ids
+                if mid in self._resource_to_node
+            )
+            for stage in ir.process_stages
+            if stage.stage_structure_type == "ParallelStage"
+        ]
 
     def _source_ref(self, x: IRSourceRef) -> None:
         u = self._sot(x.source_id)
@@ -156,7 +171,8 @@ class RDFGraphBuilder:
         self._add(u, KG.realizesFlowNode, n)
         self._add(n, KG.isRealizedBy, u)
 
-        self._energy_model(u, x.energy_model)
+        if x.energy_model:                                            # ActivityNode 有 EnergyModel；InventoryNode 无
+            self._energy_model(u, x.energy_model)
 
         if x.process_behavior_model:
             self._process_behavior_model(u, x.process_behavior_model)
@@ -194,7 +210,7 @@ class RDFGraphBuilder:
             self._add(u, KG.hasStageMember, r)
             self._add(r, KG.participatesInStage, u)
 
-        self._stage_boundaries(x)                                  # 为 parallel/assembly/disassembly 写入显式 stage 输入输出边界
+        self._stage_boundaries(x)                                  # 为所有 stage 写入显式 input/output 边界三元组
 
         if x.production_calendar_policy_id:
             self._add(u, KG.hasProductionCalendarPolicy, self._policy(x.production_calendar_policy_id))
@@ -202,18 +218,17 @@ class RDFGraphBuilder:
             self._add(u, KG.hasDefectPolicy, self._policy(x.defect_policy_id))
 
     def _stage_boundaries(self, x: IRProcessStage) -> None:
-        """Emit explicit stage-boundary edges for special process structures.
+        """Emit explicit kg:hasStageInputNode / kg:hasStageOutputNode for every stage.
 
-        The edges are semantic hints for Builder. They do not replace
-        kg:feedsInto / kg:fedBy topology edges and do not perform validation.
+        Applies to ALL stages (AtomicStage and ParallelStage alike).
+        These triples are the authoritative boundary hints consumed by
+        SPARQLViewCompiler → builder_input. Without them, sparql_views
+        must guess boundaries from raw flow edges, which is fragile for
+        direct ActivityNode-to-ActivityNode connections and parallel fan-out.
+
+        Logic: for each member node, collect non-member upstream nodes as
+        inputs and non-member downstream nodes as outputs.
         """
-        is_special_stage = (
-            x.stage_structure_type == "ParallelStage"
-            or x.stage_process_type in {"AssemblyProcess", "DisassemblyProcess"}
-        )
-        if not is_special_stage:
-            return
-
         stage_uri = self._stage(x.stage_id)
         member_node_ids = [
             self._resource_to_node[rid]
@@ -229,9 +244,27 @@ class RDFGraphBuilder:
             for upstream_id in self._incoming_by_node.get(node_id, []):
                 if upstream_id not in member_node_set and upstream_id not in input_node_ids:
                     input_node_ids.append(upstream_id)
-            for downstream_id in self._outgoing_by_node.get(node_id, []):
-                if downstream_id not in member_node_set and downstream_id not in output_node_ids:
-                    output_node_ids.append(downstream_id)
+
+            raw_outputs = [
+                d for d in self._outgoing_by_node.get(node_id, [])
+                if d not in member_node_set
+            ]
+
+            # Fan-out detection: if ALL outgoing nodes belong to the same parallel group,
+            # the correct convention is a self-named shared handoff store (e.g. stores["OP60"])
+            # rather than separate per-member stores (stores["OP70_1"], stores["OP70_2"], ...).
+            # This ensures PG70 members can all compete on a single shared input store.
+            if raw_outputs and any(
+                all(d in pg for d in raw_outputs)
+                for pg in self._parallel_member_node_sets
+            ):
+                # Self-named output: upstream stage outputs to stores[node_id]
+                if node_id not in output_node_ids:
+                    output_node_ids.append(node_id)
+            else:
+                for downstream_id in raw_outputs:
+                    if downstream_id not in output_node_ids:
+                        output_node_ids.append(downstream_id)
 
         for node_id in input_node_ids:
             self._add(stage_uri, KG.hasStageInputNode, self._node(node_id))

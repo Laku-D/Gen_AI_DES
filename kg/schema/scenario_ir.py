@@ -160,7 +160,7 @@ class IRInventoryModel:                                                         
 class IRResource:                                                                                   # 表示产线资源，例如 operation、conveyor、buffer
     resource_id: str                                                                                # resource ID
     flow_node_id: str                                                                               # 对应的 flow node ID
-    energy_model: IREnergyModel                                                                     # 能耗模型
+    energy_model: Optional[IREnergyModel] = None                                                    # 能耗模型（ActivityNode 必须有；InventoryNode 无）
     process_behavior_model: Optional[IRProcessBehaviorModel] = None                                  # 加工行为模型
     transport_behavior_model: Optional[IRTransportBehaviorModel] = None                              # 输送行为模型
     reliability_model: Optional[IRReliabilityModel] = None                                           # 可靠性模型
@@ -372,7 +372,10 @@ class ScenarioIR:                                                               
             "flow_node_type_counts": _count_by(self.flow_nodes, lambda x: x.flow_node_type),         # 按 flow node 类型计数
             "stage_structure_type_counts": _count_by(self.process_stages, lambda x: x.stage_structure_type),  # 按 stage 结构类型计数
             "stage_process_type_counts": _count_by(self.process_stages, lambda x: x.stage_process_type),      # 按 stage 工艺类型计数
-            "energy_model_type_counts": _count_by(self.resources, lambda x: x.energy_model.energy_model_type), # 按 energy model 类型计数
+            "energy_model_type_counts": _count_by(                                                    # 按 energy model 类型计数（跳过无能耗模型的资源）
+                [r for r in self.resources if r.energy_model is not None],
+                lambda x: x.energy_model.energy_model_type,
+            ),
         }
 
 

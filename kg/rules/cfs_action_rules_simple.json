@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
   "scenario_id": "cfs_line_simple",
-  "description": "Action-policy layer for the simplified CFS line. Identical to cfs_line rules except the workbook source is cfs_parameters_simple.xlsx and only V1 exists in the parameter workbook.",
+  "description": "Action-policy layer for the simplified CFS line. Six admissible improvement types derived from the scenario improvement rules.",
   "global_forbidden_actions": [
     {
       "action_key": "overtime",
@@ -13,12 +13,12 @@
     },
     {
       "action_key": "operation_reordering",
-      "reason": "The order of operations cannot be changed."
+      "reason": "The order of operations cannot be changed (Rule 2)."
     }
   ],
   "global_scope_policy": {
     "default_scope": "whole_process_step",
-    "description": "Any improvement must be applied at process-step level, not to an arbitrary fragment of a step."
+    "description": "Any improvement always affects the whole process step. For a ParallelStage, all member machines must be changed consistently (Rule 1)."
   },
   "scope_rules": {
     "stage_scope_rules": {
@@ -36,8 +36,7 @@
           "decrease_processing_time",
           "decrease_setup_time",
           "decrease_down_time",
-          "decrease_power_level",
-          "add_parallel_operation"
+          "decrease_power_level"
         ],
         "disallowed_member_isolated_actions": [
           "increase_availability",
@@ -47,7 +46,7 @@
           "decrease_power_level"
         ],
         "source_of_truth": "cfs_parameters_simple.xlsx::parallel_groups",
-        "reason": "PG70 is one logical process step implemented by three parallel presses; admissible improvements must be compiled at stage level."
+        "reason": "PG70 is one logical process step implemented by three parallel presses (OP70_1, OP70_2, OP70_3). Any improvement must be applied to all three machines consistently (Rule 1)."
       }
     }
   },
@@ -63,8 +62,9 @@
         "Availability"
       ],
       "hard_constraints": [
+        "The increase is capped at 5% relative to the current baseline value (Rule 3).",
         "Resulting availability must not exceed 100%.",
-        "For ParallelStage targets, all member machines must be changed consistently.",
+        "For ParallelStage targets, all member machines must be changed consistently (Rule 1).",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
@@ -85,8 +85,9 @@
         "ProcessingTime"
       ],
       "hard_constraints": [
-        "The decrease is capped at 10% relative to the current baseline value.",
-        "For ParallelStage targets, all member machines must be changed consistently.",
+        "The decrease is capped at 10% relative to the current baseline value (Rule 4).",
+        "For ParallelStage targets, all member machines must be changed consistently (Rule 1).",
+        "The order of operations must not change (Rule 2).",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
@@ -104,14 +105,21 @@
         "TransportSpeed"
       ],
       "hard_constraints": [
+        "The increase is capped at 10% relative to the current baseline value (Rule 4).",
         "Only conveyors with an explicit speed parameter may receive this action.",
-        "The operation order must not change.",
         "Physical conveyor length remains fixed.",
+        "The order of operations must not change (Rule 2).",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
-        "higher conveyor speed"
-      ]
+        "faster conveyor speed"
+      ],
+      "implementation_contract": {
+        "python_parameter": "transit_s",
+        "conversion": "inverse",
+        "formula": "new_transit_s = round(current_transit_s / (1 + pct_increase), 2)",
+        "note": "TransportSpeed (m/s) and transit_s (s) are inversely proportional. To increase speed by pct_increase: new_transit_s = current_transit_s / (1 + pct_increase). Modify transit_s in the Python model, not TransportSpeed. Read current_transit_s from the model code (transit_s=... kwarg of the Transport instance)."
+      }
     },
     "decrease_setup_time": {
       "enabled": true,
@@ -126,9 +134,8 @@
         "SetupTime"
       ],
       "hard_constraints": [
-        "The decrease is capped at 30% relative to the current baseline value.",
-        "For ParallelStage targets, all member machines must be changed consistently.",
-        "If setup-time data is externally defined, the change must remain representable in the model.",
+        "The decrease is capped at 30% relative to the current baseline value (Rule 5).",
+        "For ParallelStage targets, all member machines must be changed consistently (Rule 1).",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
@@ -146,8 +153,8 @@
         "MeanTimeToRepair"
       ],
       "hard_constraints": [
-        "The decrease is capped at 20% relative to the current baseline value.",
-        "For ParallelStage targets, all member machines must be changed consistently.",
+        "The decrease is capped at 20% relative to the current baseline value (Rule 6).",
+        "For ParallelStage targets, all member machines must be changed consistently (Rule 1).",
         "Derived availability and MTTR values must remain physically meaningful.",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
@@ -159,8 +166,6 @@
       "enabled": true,
       "scope": "buffer_or_storage_object",
       "allowed_target_types": [
-        "InventoryNode",
-        "InventoryCapable",
         "StorageCapable"
       ],
       "allowed_targets": [
@@ -178,33 +183,13 @@
         "StorageCapacity"
       ],
       "hard_constraints": [
-        "Capacity must remain a positive integer.",
-        "Capacity changes must stay within configured scenario limits when such limits are defined.",
-        "The target must be a real storage-like object, not an arbitrary machine.",
+        "Capacity must remain a positive integer (Rule 7).",
+        "The target must be a real storage object, not a machine.",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
       "examples": [
-        "increase buffer capacity",
+        "increase buffer capacity as a result of investment",
         "increase FGI capacity"
-      ]
-    },
-    "add_parallel_operation": {
-      "enabled": true,
-      "scope": "process_step_extension",
-      "allowed_target_types": [
-        "ParallelStage"
-      ],
-      "parameter_mapping": [
-        "NumberOfParallelUnits"
-      ],
-      "hard_constraints": [
-        "The new parallel operation must preserve operation order.",
-        "If applied to an existing ParallelStage, the action is stage-level, not member-isolated.",
-        "The downstream merge point must remain structurally valid.",
-        "Parameters with kg:isLocked true in the RDF graph must not be modified."
-      ],
-      "examples": [
-        "add a parallel operation as an investment measure"
       ]
     },
     "decrease_power_level": {
@@ -216,12 +201,11 @@
       "max_relative_decrease": 0.1,
       "parameter_mapping": [
         "WorkingPower",
-        "WaitingPower",
-        "TransitionEnergyPerEvent"
+        "WaitingPower"
       ],
       "hard_constraints": [
-        "The decrease is capped at 10% relative to the current baseline value.",
-        "For ParallelStage targets, all member machines must be changed consistently when the action is stage-level.",
+        "The decrease is capped at 10% relative to the current baseline value (Rule 8).",
+        "For ParallelStage targets, all member machines must be changed consistently (Rule 1).",
         "Only parameters that actually exist for the target's energy model may be modified.",
         "Parameters with kg:isLocked true in the RDF graph must not be modified."
       ],
@@ -232,54 +216,21 @@
     }
   },
   "deferred_action_rules": {
-    "add_buffer": {
+    "add_parallel_operation": {
       "status": "deferred",
+      "reason": "Adding a parallel machine requires topology changes (new Operation instance in the simulation model). Not representable as a single numeric parameter edit. No KG parameter fact supports NumberOfParallelUnits.",
       "scope": "topology_extension",
       "compiler_support": "deferred_topology_extension",
       "allowed_target_types": [
-        "InventoryNode",
-        "InventoryCapable",
-        "StorageCapable"
-      ],
-      "allowed_insertion_zones": [
-        "between existing sequential process steps",
-        "before or after bottleneck stages",
-        "washer release-control context around OP20/B1"
+        "ParallelStage"
       ],
       "hard_constraints": [
-        "The operation order must not be changed.",
-        "New storage must preserve valid upstream and downstream topology.",
-        "Assembly requirements and material synchronization constraints must remain satisfiable."
+        "The new parallel operation must preserve operation order (Rule 2).",
+        "If applied to an existing ParallelStage, the action is stage-level, not member-isolated (Rule 1).",
+        "The downstream merge point must remain structurally valid."
       ],
       "examples": [
-        "add an investment buffer before a constrained stage"
-      ]
-    },
-    "washer_sub_batch_release": {
-      "status": "deferred",
-      "scope": "washer_control_policy",
-      "compiler_support": "compound_policy_action",
-      "allowed_targets": [
-        "OP20"
-      ],
-      "allowed_target_types": [
-        "TransportCapable"
-      ],
-      "decision_variables": [
-        "buffer_capacity",
-        "reorder_point",
-        "sub_batch_size"
-      ],
-      "objective_hints": [
-        "increase idle time at OP20",
-        "reduce SEC",
-        "avoid reducing TH",
-        "keep WIP acceptable"
-      ],
-      "hard_constraints": [
-        "This action is specific to the washer optimization problem.",
-        "Release logic must not change the operation order.",
-        "Reorder point and sub-batch logic must remain coupled to the post-washer buffer state."
+        "add a fourth press to PG70 as an investment measure"
       ]
     }
   },

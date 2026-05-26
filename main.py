@@ -3,6 +3,8 @@ from pathlib import Path
 
 from matplotlib import pyplot as plt
 from openai import OpenAI
+from phoenix.otel import register
+from opentelemetry import trace
 
 from agents.builder import ModelBuilder
 from agents.optimizer import Modeloptimizer
@@ -12,7 +14,7 @@ from agents.cpdagent import CPD
 
 from kg.scenario_loader import ScenarioLoader                                  
 from kg.builders.rdf_graph_builder import RDFGraphBuilder
-from kg.sparql_views import compile_builder_input_from_graph                       
+from kg.sparql_views import compile_builder_input_from_graph, compile_intermediate_repr_from_graph
 from kg.builder_input_loader import load_builder_text_inputs                    
 from kg.action_space import ActionSpaceCompiler                                 
 
@@ -28,7 +30,14 @@ from helpers.other_helpers import (
 )
 
 
-client = OpenAI()                                                            
+tracer_provider = register(
+    project_name="Gen_AI_DES_token_monitoring",
+    auto_instrument=True,
+)
+
+tracer = trace.get_tracer("gen_ai_des")
+
+client = OpenAI()                                                      
 
 
 # ------------------------------------------------------------------
@@ -97,8 +106,6 @@ def compile_action_space(scenario: dict, final_path: str | Path) -> dict:
         )
 
     print(f"KG-derived action space saved to: {saved_path}")
-    print("Action space summary:")
-    print(pretty_json(payload["summary"]))
 
     return payload
 
@@ -273,13 +280,20 @@ def main():
     blueprint_code = choose_blueprint(scenario)                                 # 人工选择， blueprint 路径来自 scenario
     runtime_config = scenario["simulation_control"]                             # 仿真运行参数来自 scenario JSON
 
+    # 中间表示：SPARQL 拓扑推断 → Markdown 表格 → LLM 直接使用
+    ir_markdown = compile_intermediate_repr_from_graph(
+        run_data_graph_path,
+        runtime_config,
+    )
+
     builder = ModelBuilder(client)
 
-    model_code = builder.build(
-        blueprint_code=blueprint_code,
-        builder_input=builder_input_payload,
-        runtime_config=runtime_config,
-    )
+    with tracer.start_as_current_span("agent.builder_and_inspector"):
+        model_code = builder.build(
+            blueprint_code=blueprint_code,
+            ir_markdown=ir_markdown,
+            runtime_config=runtime_config,
+        )
 
     clean_initial_model = remove_code_wrappers(model_code)
     save_model(clean_initial_model, final_path, "initial_model.py")
@@ -313,10 +327,11 @@ def main():
     # optimizer.optimize(model_code=clean_initial_model, action_space=action_space_payload)
     # ------------------------------------------------------------------
     optimizer = Modeloptimizer(client)
-    suggestions = optimizer.optimize(
-        model_code=clean_initial_model,
-        action_space=action_space_payload,                                      # 把 KG action-space 传给 optimizer
-    )
+    with tracer.start_as_current_span("agent.optimizer"):
+        suggestions = optimizer.optimize(
+            model_code=clean_initial_model,
+            action_space=action_space_payload,
+        )
 
     print("Optimizer selected proposals:")
     print(pretty_json(suggestions))
@@ -360,22 +375,24 @@ def main():
     # 7. CPD safety check
     # ------------------------------------------------------------------
     cpdexpert = CPD(client)
-    print(cpdexpert.evaluatecpd(step_list, cpd_info))
 
+    with tracer.start_as_current_span("agent.cpd"):
+        cpd_report = cpdexpert.evaluatecpd(step_list, cpd_info)
+        print(cpd_report)
     # ------------------------------------------------------------------
     # 8. Model adaptation loop
     # ------------------------------------------------------------------
     for idx, record in enumerate(proposal_records, start=1):
         adaptor = Modeladaptor(client)
 
-        adapted_model = adaptor.adapter(
-            original_code=clean_initial_model,
-            instruction=record["instruction"],
-            proposal_record=record,                                             # 把 KG action metadata 传给当前项目的 adapter
-            final_path=final_path,
-            multi_agent_setting=True,                                           # 当前项目默认使用 multi-agent adaptation
-            index_model=idx,
-        )
+        with tracer.start_as_current_span(f"agent.adapter.step{idx}"):
+            adapted_model = adaptor.adapter(
+                original_code=clean_initial_model,
+                instruction=record["instruction"],
+                final_path=final_path,
+                multi_agent_setting=True,
+                index_model=idx,
+            )
 
         results.append(adapted_model)
 
